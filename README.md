@@ -37,6 +37,7 @@ GPU-backed compositing; icons load through `SDL3_image`.
 - [Themes](docs/themes.md): built-in gallery, custom themes, persistence
 - [Dmenu Mode](docs/dmenu.md)
 - [Examples](examples/README.md): sample config and `--dmenu` scripts
+- [Roadmap](docs/roadmap.md): ideas for later
 
 ## Install
 Grab a compiled binary from the [releases page](https://github.com/Vyrnexis/NimLaunch/releases).
