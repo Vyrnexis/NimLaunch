@@ -24,6 +24,7 @@ Options:
   -p, --prompt TEXT  Override the prompt in --dmenu mode
       --dmenu         Select an item read from standard input
       --index         With --dmenu, print the 0-based input line index
+      --input         With --dmenu, Enter returns the typed text; rows are extras
       --password      With --dmenu, type a hidden value and print it
   -i                  Accepted for dmenu/rofi compatibility (no effect)
       --dry-run       Print the selected raw action without executing it
@@ -50,6 +51,8 @@ proc configureStartupMode() =
       ctx.dmenuMode = true
     elif arg == "--index":
       ctx.dmenuIndexMode = true
+    elif arg == "--input":
+      ctx.dmenuInputMode = true
     elif arg == "--password":
       ctx.passwordMode = true
     elif arg == "-i":
@@ -78,6 +81,10 @@ proc configureStartupMode() =
     quit "Error: --password can only be used with --dmenu."
   if ctx.passwordMode and ctx.dmenuIndexMode:
     quit "Error: --password cannot be used with --index."
+  if ctx.dmenuInputMode and not ctx.dmenuMode:
+    quit "Error: --input can only be used with --dmenu."
+  if ctx.dmenuInputMode and (ctx.dmenuIndexMode or ctx.passwordMode):
+    quit "Error: --input cannot be used with --index or --password."
 
 # Read non-empty dmenu entries and their Rofi row options.
 proc loadDmenuInput() =

@@ -912,7 +912,7 @@ block empty_query_appends_nothing_without_placeholder:
     Shortcut(prefix: "q", base: "echo {query}", mode: smShell),
     Shortcut(prefix: "u", base: "https://x/", mode: smUrl)]
   for (input, exec) in [(":l", "loginctl lock-session"), (":q", "echo ''"),
-      (":l a b", "loginctl lock-session'a b'"), (":u a b", "https://x/a%20b")]:
+      (":l a b", "loginctl lock-session 'a b'"), (":u a b", "https://x/a%20b")]:
     ctx.input.text = input
     buildActions()
     doAssert ctx.actions[0].exec == exec, ctx.actions[0].exec
@@ -1173,9 +1173,9 @@ block colon_lists_commands:
   ctx.groupQueryModes["sys"] = gqmFilter
   doAssert search(":") == @[":t  — Themes", ":s  — Search files",
       ":c  — Config files", ":r  — Run a command", ":g  — Search Google",
-      ":sys  — 2 actions"]
+      ":sys  — Lock, Reboot"]
   doAssert ctx.actions.allIt(it.kind == akCommand)
-  doAssert search(":sy") == @[":sys  — 2 actions"]
+  doAssert search(":sy") == @[":sys  — Lock, Reboot"]
   doAssert ctx.actions[0].spans == @[(1, 2)]
   doAssert search(":google") == @[":g  — Search Google"]
   doAssert search(":zzz") == @["Unknown command"]
@@ -1197,10 +1197,121 @@ block colon_lists_commands:
   resetSearchState()
   discard search("")
 
+block picking_a_command_without_argument_runs_it:
+  resetSearchState()
+  ctx.shortcuts = @[
+    Shortcut(prefix: "w", label: "Search Wikipedia: ", base: "u{query}", mode: smUrl),
+    Shortcut(prefix: "cb", label: "Clipboard", base: "clip.sh", mode: smShell),
+    Shortcut(prefix: "off", label: "Shut down", base: "off", mode: smShell, confirm: true),
+    Shortcut(prefix: "wifi", label: "Wi-Fi", base: "wifi.sh", mode: smShell)]
+  ctx.dryRunMode = true
+  ctx.shouldExit = false
+  ## A name match goes before a description match.
+  doAssert search(":wi") == @[":wifi  — Wi-Fi", ":w  — Search Wikipedia"]
+  doAssert search(":cli") == @[":cb  — Clipboard"]
+  activateCurrentSelection()
+  doAssert ctx.shouldExit
+  ctx.shouldExit = false
+  discard search(":of")
+  activateCurrentSelection()
+  doAssert confirming() and not ctx.shouldExit
+  ## A finished name still shows the longer ones, until a space follows.
+  doAssert search(":w") == @["Search Wikipedia: ", ":wifi  — Wi-Fi"]
+  doAssert ctx.selectedIndex == 0
+  doAssert search(":w ") == @["Search Wikipedia: "]
+  ctx.dryRunMode = false
+  resetSearchState()
+  discard search("")
+
+block text_after_a_complete_command_is_an_argument:
+  resetSearchState()
+  proc exec(base: string; mode: ShortcutMode): string =
+    ctx.shortcuts = @[Shortcut(prefix: "x", base: base, mode: mode)]
+    buildShortcutActions("a b", 0)[0].exec
+  doAssert exec("clip.sh", smShell) == "clip.sh 'a b'"
+  doAssert exec("clip.sh ", smShell) == "clip.sh 'a b'"
+  doAssert exec("run --x=", smShell) == "run --x='a b'"
+  doAssert exec("run {query} end", smShell) == "run 'a b' end"
+  doAssert exec("https://x/", smUrl) == "https://x/a%20b"
+  resetSearchState()
+
+block pass_group_shows_its_actions_before_text_is_typed:
+  resetSearchState()
+  ctx.shortcuts = @[Shortcut(label: "status: ", base: "st {query}", mode: smShell, group: "svc")]
+  ctx.groupQueryModes["svc"] = gqmPass
+  ctx.shouldExit = false
+  doAssert search(":svc") == @["status …"]
+  activateCurrentSelection()
+  doAssert not ctx.shouldExit and rowNames() == @["status …"]
+  resetSearchState()
+
+block spaces_around_a_query_are_ignored:
+  resetSearchState()
+  ctx.allApps = @[testApp("Firefox"), testApp("Files")]
+  doAssert search("  firefox  ") == @["Firefox"]
+  doAssert search("  ").len == 2
+  ctx.allApps = @[]
+  resetSearchState()
+
+block dmenu_headings_are_skipped:
+  resetSearchState()
+  ctx.dmenuMode = true
+  const Heading = "\0nonselectable\x1ftrue\n"
+  ctx.dmenuItems = parseDmenuInput("H1" & Heading & "a\nH2" & Heading &
+      "b\nend" & Heading)
+  discard search("")
+  doAssert ctx.selectedIndex == 1
+  for (step, expected) in [(1, 3), (1, 3), (-1, 1), (-1, 1)]:
+    moveSelectionBy(step)
+    doAssert ctx.selectedIndex == expected
+  jumpToBottom()
+  doAssert ctx.selectedIndex == 3
+  jumpToTop()
+  doAssert ctx.selectedIndex == 1
+  ctx.dmenuItems = @[]
+  ctx.dmenuMode = false
+  resetSearchState()
+
+block dmenu_input_returns_the_typed_text:
+  resetSearchState()
+  ctx.dmenuMode = true
+  ctx.dmenuInputMode = true
+  ctx.dmenuItems = parseDmenuInput("2 = 2\nother")
+  doAssert search("") == @["2 = 2", "other"]
+  for (step, expected) in [(0, "2"), (1, "2 = 2")]:
+    doAssert search("2") == @["2", "2 = 2", "other"]
+    ctx.dmenuAccepted = false
+    moveSelectionBy(step)
+    activateCurrentSelection()
+    doAssert ctx.dmenuAccepted and ctx.dmenuOutput == expected
+  ctx.dmenuAccepted = false
+  ctx.dmenuInputMode = false
+  ctx.dmenuItems = @[]
+  ctx.dmenuMode = false
+  ctx.shouldExit = false
+  resetSearchState()
+  discard search("")
+
+block narrowing_a_file_search_is_immediate:
+  if fileSearchAvailable():
+    resetSearchState()
+    searchCache.clear()
+    lastSearchQuery = "needle"
+    lastSearchHits = SearchHits(paths: @["/nowhere/needle-1"])
+    ctx.lastInputChangeMs = nowMs()
+    doAssert buildSearchActions("needle-1")[0].kind == akFile
+    doAssert lastSearchBuildMs >= ctx.lastInputChangeMs
+    ## Anything else waits for a pause in typing.
+    ctx.lastInputChangeMs = nowMs()
+    doAssert buildSearchActions("nadel")[0].kind == akPlaceholder
+    doAssert pendingSearchQuery.len == 0
+    lastSearchQuery = ""
+    lastSearchHits = SearchHits()
+
 block vim_mode_keeps_the_command_bar_open:
   resetSearchState()
   ctx.config.vimMode = true
-  ctx.shortcuts = @[Shortcut(prefix: "g", label: "Google", base: "u", mode: smUrl)]
+  ctx.shortcuts = @[Shortcut(prefix: "g", label: "Google", base: "u{query}", mode: smUrl)]
   ctx.vim = VimCommandState()
   ## Enter in the bar takes the selected row, not the first one.
   openVimCommand(":")
