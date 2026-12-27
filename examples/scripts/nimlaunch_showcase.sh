@@ -58,13 +58,12 @@ confirm() {
   [[ "$answer" == "Yes" ]]
 }
 
-# Asks for a line of free text. The single row is only an instruction: type your
-# text and press Shift+Enter, which returns exactly what you typed. Prints the
-# trimmed text; fails when cancelled, left empty or when the instruction row
-# itself was picked.
+# Asks for a line of free text. With --input, Enter returns what you typed and the
+# rows are extras; here the only one is an instruction. Prints the trimmed text;
+# fails when cancelled or left empty.
 prompt_text() {
   local prompt="$1" hint="$2" text
-  text="$(item "$hint" dialog-information | menu "$prompt")" || return 1
+  text="$(item "$hint" dialog-information | "$NIMLAUNCH_BIN" --dmenu --input -p "$prompt")" || return 1
   text="${text#"${text%%[![:space:]]*}"}"
   text="${text%"${text##*[![:space:]]}"}"
   [[ -n "$text" && "$text" != "$hint" ]] || return 1
@@ -136,7 +135,7 @@ demo_nested() {
 
 demo_quick_note() {
   local note
-  note="$(prompt_text "Note:" "Type your note, then press Shift+Enter")" || return 0
+  note="$(prompt_text "Note:" "Type your note, then press Enter")" || return 0
   mkdir -p "$(dirname "$NOTES_FILE")"
   printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M')" "$note" >>"$NOTES_FILE"
   notify "Note saved to $NOTES_FILE" document-save

@@ -26,13 +26,22 @@ NIMLAUNCH_BIN="${NIMLAUNCH_BIN:-nimlaunch}"
 STEAM_BIN="${STEAM_BIN:-steam}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 
+# Stops with status $1 and a message. Started from NimLaunch there is no terminal
+# to read it in, so it is shown as a notification too.
+fail() {
+  printf 'nimlaunch_steam: %s\n' "$2" >&2
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "NimLaunch" "$2" -i dialog-error || true
+  fi
+  exit "$1"
+}
+
 # Exits with an actionable message when a required command is unavailable.
 require_command() {
   local command_name="$1"
 
   if ! command -v "$command_name" >/dev/null 2>&1; then
-    printf 'nimlaunch_steam: required command not found: %s\n' "$command_name" >&2
-    exit 127
+    fail 127 "required command not found: $command_name"
   fi
 }
 
@@ -104,8 +113,7 @@ game_icon() {
 
 require_command "$NIMLAUNCH_BIN"
 steam_root="$(find_steam_root)" || {
-  printf 'nimlaunch_steam: Steam installation not found (set STEAM_ROOT)\n' >&2
-  exit 1
+  fail 1 "Steam installation not found (set STEAM_ROOT)"
 }
 
 # Every library listed in libraryfolders.vdf, plus the main installation.
@@ -125,8 +133,7 @@ for library in "${libraries[@]}"; do
 done
 
 ((${#manifest_files[@]} > 0)) || {
-  printf 'nimlaunch_steam: no installed games found\n' >&2
-  exit 1
+  fail 1 "no installed games found"
 }
 
 declare -a game_ids=() game_names=() game_labels=()
@@ -152,8 +159,7 @@ done < <(
 )
 
 ((${#game_ids[@]} > 0)) || {
-  printf 'nimlaunch_steam: no playable games found\n' >&2
-  exit 1
+  fail 1 "no playable games found"
 }
 
 selection="$(
@@ -164,8 +170,7 @@ selection="$(
 [[ -n "$selection" ]] || exit 0
 
 index="$(index_of "$selection" "${game_labels[@]}")" || {
-  printf 'nimlaunch_steam: no such game: %s\n' "$selection" >&2
-  exit 1
+  fail 1 "no such game: $selection"
 }
 
 if command -v notify-send >/dev/null 2>&1; then

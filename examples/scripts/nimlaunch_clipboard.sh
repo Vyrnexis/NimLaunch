@@ -11,8 +11,8 @@
 #
 # Dependencies: nimlaunch, plus either cliphist and wl-copy (wl-clipboard), or
 #               qdbus / qdbus6 (Qt tools). Optional: notify-send.
-# Klipper note: entries are fetched one by one and long histories are cut at
-#               NIMLAUNCH_CLIPBOARD_LIMIT rows (default 50).
+# Klipper note: images are left out, and long histories are cut at
+#               NIMLAUNCH_CLIPBOARD_LIMIT entries (default 50).
 #
 # Bind it in nimlaunch.toml:
 #   [[shortcuts]]
@@ -30,13 +30,22 @@ QDBUS_BIN="${QDBUS_BIN:-}"
 LIMIT="${NIMLAUNCH_CLIPBOARD_LIMIT:-50}"
 CLEAR_LABEL="Clear history…"
 
+# Stops with status $1 and a message. Started from NimLaunch there is no terminal
+# to read it in, so it is shown as a notification too.
+fail() {
+  printf 'nimlaunch_clipboard: %s\n' "$2" >&2
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "NimLaunch" "$2" -i dialog-error || true
+  fi
+  exit "$1"
+}
+
 # Exits with an actionable message when a required command is unavailable.
 require_command() {
   local command_name="$1"
 
   if ! command -v "$command_name" >/dev/null 2>&1; then
-    printf 'nimlaunch_clipboard: required command not found: %s\n' "$command_name" >&2
-    exit 127
+    fail 127 "required command not found: $command_name"
   fi
 }
 
@@ -111,8 +120,7 @@ detect_backend() {
       ;;
     "") ;;
     *)
-      printf 'nimlaunch_clipboard: unknown backend: %s\n' "$NIMLAUNCH_CLIPBOARD_BACKEND" >&2
-      exit 2
+      fail 2 "unknown backend: $NIMLAUNCH_CLIPBOARD_BACKEND"
       ;;
   esac
   # Prefer cliphist whenever it works: it also stores images.
@@ -121,8 +129,7 @@ detect_backend() {
   elif klipper_available; then
     printf 'klipper'
   else
-    printf 'nimlaunch_clipboard: no clipboard manager found; install cliphist (Wayland) or run Klipper (KDE)\n' >&2
-    exit 127
+    fail 127 "no clipboard manager found; install cliphist (Wayland) or run Klipper (KDE)"
   fi
 }
 
@@ -147,12 +154,11 @@ load_cliphist() {
 load_klipper() {
   local index text
   find_qdbus || {
-    printf 'nimlaunch_clipboard: required command not found: qdbus (or qdbus6)\n' >&2
-    exit 127
+    fail 127 "required command not found: qdbus (or qdbus6)"
   }
   for ((index = 0; index < LIMIT; index++)); do
     text="$("$QDBUS_BIN" org.kde.klipper /klipper getClipboardHistoryItem "$index")" || break
-    [[ -n "$text" ]] || break
+    [[ -n "$text" ]] || continue # an image, or past the end
     entries+=("$text")
     icons+=(edit-paste)
     labels+=("$(preview_text "$text")")
@@ -224,6 +230,5 @@ elif [[ "$selection" == "$CLEAR_LABEL" ]]; then
     notify "History cleared"
   fi
 else
-  printf 'nimlaunch_clipboard: no such entry: %s\n' "$selection" >&2
-  exit 1
+  fail 1 "no such entry: $selection"
 fi

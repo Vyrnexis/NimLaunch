@@ -20,13 +20,22 @@ NIMLAUNCH_BIN="${NIMLAUNCH_BIN:-nimlaunch}"
 WPCTL_BIN="${WPCTL_BIN:-wpctl}"
 PACTL_BIN="${PACTL_BIN:-pactl}"
 
+# Stops with status $1 and a message. Started from NimLaunch there is no terminal
+# to read it in, so it is shown as a notification too.
+fail() {
+  printf 'nimlaunch_audio: %s\n' "$2" >&2
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "NimLaunch" "$2" -i dialog-error || true
+  fi
+  exit "$1"
+}
+
 # Exits with an actionable message when a required command is unavailable.
 require_command() {
   local command_name="$1"
 
   if ! command -v "$command_name" >/dev/null 2>&1; then
-    printf 'nimlaunch_audio: required command not found: %s\n' "$command_name" >&2
-    exit 127
+    fail 127 "required command not found: $command_name"
   fi
 }
 
@@ -107,8 +116,7 @@ if command -v "$WPCTL_BIN" >/dev/null 2>&1; then
 elif command -v "$PACTL_BIN" >/dev/null 2>&1; then
   backend=pactl
 else
-  printf 'nimlaunch_audio: install wpctl (WirePlumber) or pactl (PulseAudio)\n' >&2
-  exit 127
+  fail 127 "install wpctl (WirePlumber) or pactl (PulseAudio)"
 fi
 
 declare -a sink_ids=() sink_labels=()
@@ -126,8 +134,7 @@ while IFS=$'\t' read -r id current name; do
 done < <("${backend}_sinks")
 
 ((${#sink_ids[@]} > 0)) || {
-  printf 'nimlaunch_audio: no audio outputs found\n' >&2
-  exit 1
+  fail 1 "no audio outputs found"
 }
 
 selection="$(
@@ -138,8 +145,7 @@ selection="$(
 [[ -n "$selection" ]] || exit 0
 
 index="$(index_of "$selection" "${sink_labels[@]}")" || {
-  printf 'nimlaunch_audio: no such output: %s\n' "$selection" >&2
-  exit 1
+  fail 1 "no such output: $selection"
 }
 
 set_default "${sink_ids[$index]}"
