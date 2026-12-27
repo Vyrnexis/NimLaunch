@@ -95,6 +95,8 @@ proc buildActions*() =
     nextActions = buildSearchActions(rest)
   of ckRun:
     nextActions = buildRunActions(rest)
+  of ckCommands:
+    nextActions = buildCommandActions(rest)
   else:
     discard
 
@@ -123,6 +125,63 @@ proc pollSearchUpdates*(): bool =
         buildActions()
         result = true
 
+# ── Replacing the input ─────────────────────────────────────────────────
+proc inputChanged*() =
+  ## Re-filter after the search box text changed.
+  ctx.lastInputChangeMs = gui.nowMs()
+  buildActions()
+
+proc syncVimCommand*() =
+  ctx.input = LineEdit(text: ctx.vim.prefix & ctx.vim.line.text,
+      cursor: ctx.vim.prefix.len + ctx.vim.line.cursor)
+  inputChanged()
+
+proc openVimCommand*(initial: string = "") =
+  gui.clearTextComposition()
+  if not ctx.vim.active:
+    ctx.vim.savedInput = ctx.input.text
+    ctx.vim.savedSelectedIndex = ctx.selectedIndex
+    ctx.vim.savedViewOffset = ctx.viewOffset
+    ctx.vim.restorePending = true
+  if initial.len > 0 and (initial[0] == ':' or initial[0] == '!'):
+    ctx.vim.prefix = initial[0 .. 0]
+    ctx.vim.line.text = initial[1 .. ^1]
+  else:
+    ctx.vim.prefix = ""
+    if initial.len == 0 and ctx.vim.lastSearch.len > 0:
+      ctx.vim.line.text = ctx.vim.lastSearch
+    else:
+      ctx.vim.line.text = initial
+  ctx.vim.line.cursor = ctx.vim.line.text.len
+  ctx.vim.active = true
+  ctx.vim.pendingG = false
+  syncVimCommand()
+
+proc fillCommand(text: string) =
+  ## Put a picked command into the input for its argument. Vim mode shows the
+  ## input only in the command bar, so open that.
+  if ctx.config.vimMode:
+    openVimCommand(text)
+  else:
+    ctx.input = LineEdit(text: text, cursor: text.len)
+    inputChanged()
+
+# ── Confirmation ────────────────────────────────────────────────────────
+proc confirming*(): bool =
+  ## True while the list is the "Cancel / Yes" pair.
+  ctx.actions.len > 0 and ctx.actions[0].kind == akCancel
+
+proc showConfirmation(a: Action) =
+  const yesPrefix = "Yes: "
+  var yes = a
+  yes.confirm = false
+  yes.label = yesPrefix & a.label
+  for span in yes.spans.mitems:
+    span[0] += yesPrefix.len
+  ctx.actions = @[Action(kind: akCancel, label: "Cancel"), yes]
+  ctx.selectedIndex = 0
+  ctx.viewOffset = 0
+
 # ── Perform selected action ─────────────────────────────────────────────
 proc clearInput*() =
   ctx.input = LineEdit()
@@ -145,6 +204,16 @@ proc resolveDmenuOutput(a: Action): bool =
 proc performAction*(a: Action) =
   if a.kind == akDmenu and a.dmenuIndex in 0..<ctx.dmenuItems.len and
       ctx.dmenuItems[a.dmenuIndex].nonselectable:
+    return
+  ## These only change the list, so they behave the same with --dry-run.
+  if a.kind == akCancel:
+    buildActions()
+    return
+  if a.kind == akCommand:
+    fillCommand(a.exec & " ")
+    return
+  if a.confirm:
+    showConfirmation(a)
     return
   ## Dmenu mode already only prints, so --dry-run changes nothing there.
   if ctx.dryRunMode and not ctx.dmenuMode:
@@ -217,12 +286,15 @@ proc performAction*(a: Action) =
     clearInput()
     gui.redrawWindow()
     exitAfter = false
-  of akPlaceholder:
+  of akPlaceholder, akCommand, akCancel:
     exitAfter = false
   if a.kind == akDmenu:
     ctx.shouldExit = true
   elif exitAfter:
     ctx.shouldExit = true
+  elif confirming():
+    ## "Yes" on a stay_open or failed action: back to the list it came from.
+    buildActions()
 
 proc acceptTypedText*(): bool =
   ## Dmenu mode: return the raw typed input as the selection, like dmenu/rofi.
@@ -233,7 +305,8 @@ proc acceptTypedText*(): bool =
 
 proc activateCurrentSelection*() =
   if ctx.selectedIndex in 0..<ctx.actions.len:
-    let current = ctx.actions[ctx.selectedIndex]
+    ## A copy: performing it may replace ctx.actions.
+    var current = ctx.actions[ctx.selectedIndex]
     if current.kind == akPlaceholder and acceptTypedText():
       return
     performAction(current)

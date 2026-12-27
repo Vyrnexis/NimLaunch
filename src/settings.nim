@@ -107,6 +107,7 @@ proc loadShortcutsSection(tbl: toml.TomlValueRef; cfgPath: string) =
     let group = scTbl.getOrDefault("group").getStr("").strip().toLowerAscii
     let runModeStr = scTbl.getOrDefault("run_mode").getStr("").strip().toLowerAscii
     let stayOpen = scTbl.getOrDefault("stay_open").getBool(false)
+    let confirm = scTbl.getOrDefault("confirm").getBool(false)
 
     if base.strip().len == 0:
       continue
@@ -133,7 +134,8 @@ proc loadShortcutsSection(tbl: toml.TomlValueRef; cfgPath: string) =
                               mode: mode,
                               group: group,
                               runMode: runMode,
-                              stayOpen: stayOpen)
+                              stayOpen: stayOpen,
+                              confirm: confirm)
 
 proc parseGroupQueryMode(modeStr: string): GroupQueryMode =
   case modeStr

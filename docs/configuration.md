@@ -136,6 +136,7 @@ automatically. See [Groups and Shortcuts](groups-and-shortcuts.md).
 | `mode` | string | `"url"` | `"url"`, `"shell"`, `"file"` (anything else means `url`) |
 | `run_mode` | string | `"terminal"` | `"terminal"`, `"spawn"` (shell mode only) |
 | `stay_open` | bool | `false` | Keep NimLaunch open after the action |
+| `confirm` | bool | `false` | Ask "Cancel / Yes" before running |
 
 An entry without `base`, or with neither `prefix` nor `group`, is skipped.
 Details in [Groups and Shortcuts](groups-and-shortcuts.md).

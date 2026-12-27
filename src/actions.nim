@@ -1,8 +1,8 @@
 ## actions.nim — command parsing and the row builders behind the result list.
 
 import std/[os, strutils, tables, sets, uri, algorithm, heapqueue, times]
-from std/unicode import toLower
-import ./[state, parser, gui, utils, paths, fuzzy, usage, search]
+from std/unicode import toLower, runeLen
+import ./[state, gui, utils, paths, fuzzy, usage, search]
 
 const
   DefaultAppSearchCap = 200
@@ -11,6 +11,17 @@ const
   ## any Name match at substring tier or better but above fuzzy Name matches.
   SecondaryBase = 4400
   SecondaryTierStep = 200
+  ## Shortest query that brings up desktop actions and the user's commands:
+  ## shorter ones would flood the app list with them.
+  MinExtrasQuery = 3
+  ## A desktop action found by its own name ranks like a word-boundary hit.
+  ActionScore = SecondaryBase + 2 * SecondaryTierStep
+  ## A command row sits this far under its tier so that it stays below app
+  ## secondary hits of that tier, whose in-tier adjustment is at most ±125.
+  CommandPenalty = 130
+  ActionSeparator = " · "
+  BuiltinDescriptions = {"t": "Themes", "s": "Search files",
+      "c": "Config files", "r": "Run a command"}
 
 ## The :s search that is waiting for its worker response.
 var
@@ -21,7 +32,7 @@ proc pickIcon(app: DesktopApp): string =
   ## Choose an icon name for a DesktopApp: its explicit icon, else the base exec.
   if app.icon.len > 0:
     return app.icon
-  parser.getBaseExec(app.exec).toLowerAscii
+  app.execName
 
 proc pickDesktopActionIcon(app: DesktopApp; action: DesktopEntryAction): string =
   ## Select the icon for a desktop secondary action or fallback to the app icon.
@@ -29,25 +40,29 @@ proc pickDesktopActionIcon(app: DesktopApp; action: DesktopEntryAction): string 
     return action.icon
   pickIcon(app)
 
+proc desktopActionRow(appIndex: int; desktopAction: DesktopEntryAction;
+    spans: seq[(int, int)]): Action =
+  let iconName =
+    if ctx.config.showIcons:
+      pickDesktopActionIcon(ctx.allApps[appIndex], desktopAction)
+    else: ""
+  Action(
+    kind: akAppAction,
+    label: ctx.allApps[appIndex].name & ActionSeparator & desktopAction.name,
+    exec: desktopAction.exec,
+    appIndex: appIndex,
+    iconName: iconName,
+    desktopName: desktopAction.name,
+    desktopIcon: desktopAction.icon,
+    spans: spans
+  )
+
 proc addDesktopActionRows(rows: var seq[Action]; appIndex: int;
     spans: seq[(int, int)]) =
   ## Append desktop action rows for ctx.allApps[appIndex] to the action list.
   ## The labels start with the app name, so its match spans stay valid.
   for desktopAction in ctx.allApps[appIndex].desktopActions:
-    let iconName =
-      if ctx.config.showIcons:
-        pickDesktopActionIcon(ctx.allApps[appIndex], desktopAction)
-      else: ""
-    rows.add Action(
-      kind: akAppAction,
-      label: ctx.allApps[appIndex].name & " · " & desktopAction.name,
-      exec: desktopAction.exec,
-      appIndex: appIndex,
-      iconName: iconName,
-      desktopName: desktopAction.name,
-      desktopIcon: desktopAction.icon,
-      spans: spans
-    )
+    rows.add desktopActionRow(appIndex, desktopAction, spans)
 
 # ── Command parsing / action helpers ───────────────────────────────────
 type ParsedCommand* = object
@@ -79,7 +94,7 @@ proc parseCommand*(inputText: string): ParsedCommand =
         return ParsedCommand(kind: ckShortcut, rest: rest, shortcutIndex: i)
     if ctx.groupQueryModes.hasKey(norm):
       return ParsedCommand(kind: ckGroup, rest: rest, group: norm)
-    return ParsedCommand(kind: ckNone, rest: inputText)
+    return ParsedCommand(kind: ckCommands, rest: norm)
 
   if inputText.startsWith("!"):
     return ParsedCommand(kind: ckRun, rest: inputText[1 .. ^1].strip())
@@ -133,6 +148,7 @@ proc shortcutAction(sc: Shortcut; label, exec: string;
          shortcutMode: sc.mode,
          powerMode: sc.runMode,
          stayOpen: sc.stayOpen,
+         confirm: sc.confirm,
          spans: spans)
 
 proc labelSpans(queryLower, label: string): seq[(int, int)] =
@@ -288,6 +304,85 @@ proc buildGroupActions*(groupName, rest: string): seq[Action] =
         labelSpans(ql, labels[i]))
   if result.len == 0:
     result.add Action(kind: akPlaceholder, label: "No matches", exec: "")
+
+# ── Commands: the `:` list and command rows in the normal view ───────────
+proc isBuiltin(name: string): bool =
+  for (builtin, _) in BuiltinCommands:
+    if name == builtin:
+      return true
+
+proc prefixIndex(name: string): int =
+  ## The shortcut that `:name` selects (the first one wins), or -1.
+  for i, sc in ctx.shortcuts:
+    if sc.prefix.len > 0 and sc.prefix == name:
+      return i
+  -1
+
+proc reachable(index: int): bool =
+  ## False for a shortcut whose prefix or group parseCommand never reaches.
+  let sc = ctx.shortcuts[index]
+  if sc.group.len > 0:
+    not isBuiltin(sc.group) and prefixIndex(sc.group) < 0
+  else:
+    not isBuiltin(sc.prefix) and prefixIndex(sc.prefix) == index
+
+proc needsNoArgument(sc: Shortcut): bool =
+  ## A trailing space or "=" means `base` expects text to be appended.
+  sc.base.len > 0 and "{query}" notin sc.base and
+    sc.base[^1] notin Whitespace + {'='} and
+    (sc.group.len == 0 or groupQueryMode(sc.group) != gqmPass)
+
+proc commandText(label: string): string =
+  ## A shortcut label without the ": " that leads into a typed query.
+  label.strip().strip(leading = false, chars = {':'}).strip()
+
+proc buildCommandActions*(word: string): seq[Action] =
+  ## List the `:` commands whose name starts with `word` or whose description
+  ## contains it; an empty word lists them all.
+  var commands: seq[(string, string)] = @[]
+  for (name, description) in BuiltinDescriptions:
+    commands.add (name, description)
+  for i, sc in ctx.shortcuts:
+    if sc.group.len == 0 and reachable(i):
+      let text = commandText(sc.label)
+      commands.add (sc.prefix, if text.len > 0: text else: sc.base)
+  var groups = initOrderedTable[string, int]()
+  for i, sc in ctx.shortcuts:
+    if sc.group.len > 0 and reachable(i):
+      groups.mgetOrPut(sc.group, 0) += 1
+  for name, count in groups:
+    commands.add (name, $count & (if count == 1: " action" else: " actions"))
+
+  let wordLower = toLower(word)
+  for (name, description) in commands:
+    let head = ":" & name & "  — "
+    var spans: seq[(int, int)] = @[]
+    if wordLower.len > 0:
+      if name.startsWith(wordLower):
+        spans = @[(1, wordLower.len)]
+      elif fuzzyMatch(wordLower, description, "", spans, mtSubstring) != NoMatch:
+        for span in spans.mitems:
+          span[0] += head.len
+      else:
+        continue
+    result.add Action(kind: akCommand, label: head & description,
+        exec: ":" & name, spans: spans)
+  if result.len == 0:
+    result.add Action(kind: akPlaceholder, label: "Unknown command", exec: "")
+
+proc commandScore(queryLower, label: string): int =
+  let best = fuzzyScore(queryLower, label, "", mtSubstring)
+  if best == NoMatch:
+    return NoMatch
+  SecondaryBase + (ord(matchTier(best)) - ord(mtSubstring)) *
+      SecondaryTierStep - CommandPenalty
+
+proc commandRow(sc: Shortcut; queryLower: string): Action =
+  ## Runs exactly as the same entry picked through its prefix or group.
+  let text = commandText(sc.label)
+  let origin = if sc.group.len > 0: sc.group else: sc.prefix
+  shortcutAction(sc, text & ActionSeparator & ":" & origin,
+      shortcutExec(sc, ""), labelSpans(queryLower, text))
 
 proc buildRunActions*(rest: string): seq[Action] =
   ## Return metadata for :r or ! commands.
@@ -477,9 +572,10 @@ proc buildDmenuActions*(rest: string): seq[Action] =
 
 proc scoreApp(app: DesktopApp; queryLower: string;
     spans: var seq[(int, int)]): int =
-  ## Name matches carry highlight spans. Generic-name and keyword hits (no
-  ## spans) only count at substring tier or better and rank in the secondary
-  ## band, ordered by their own tier. They beat a weaker (fuzzy) Name match.
+  ## Name matches carry highlight spans. Generic-name, keyword and program-name
+  ## hits (no spans) rank in the secondary band, ordered by their own tier, and
+  ## beat a weaker (fuzzy) Name match. The first two count at substring tier or
+  ## better, the program name only from a word start.
   result = fuzzyMatch(queryLower, app.name, app.nameLower, spans)
   if matchTier(result) < mtSubstring:
     var best = fuzzyScore(queryLower, app.genericName, app.genericLower,
@@ -487,10 +583,52 @@ proc scoreApp(app: DesktopApp; queryLower: string;
     for i, keyword in app.keywords:
       let lower = if i < app.keywordsLower.len: app.keywordsLower[i] else: ""
       best = max(best, fuzzyScore(queryLower, keyword, lower, mtSubstring))
+    best = max(best, fuzzyScore(queryLower, app.execName, app.execName,
+        mtBoundary))
     let secondary = secondaryScore(best)
     if secondary > result:
       result = secondary
       spans.setLen(0)
+
+proc actionMatches(words: seq[string]; appLower: string;
+    action: DesktopEntryAction): bool =
+  ## Every word occurs in "<app> <action>" and one starts a word of the action.
+  ## A word has no whitespace, so it cannot span the two names: they are
+  ## searched one by one instead of building that string for every keystroke.
+  var startsActionWord = false
+  for word in words:
+    if word notin appLower and word notin action.nameLower:
+      return false
+    if not startsActionWord:
+      startsActionWord = fuzzyScore(word, action.name, action.nameLower,
+          mtBoundary) != NoMatch
+  startsActionWord
+
+proc actionWordSpans(words: seq[string]; app: DesktopApp;
+    action: DesktopEntryAction): seq[(int, int)] =
+  ## Highlight each word in the "App · Action" label: at a word start of the
+  ## action if it has one there, else in the app name, else in the action.
+  let offset = app.name.len + ActionSeparator.len
+  var found: seq[(int, int)] = @[]
+  var spans: seq[(int, int)] = @[]
+  for word in words:
+    var shift = offset
+    if fuzzyMatch(word, action.name, action.nameLower, found,
+        mtBoundary) == NoMatch:
+      if fuzzyMatch(word, app.name, app.nameLower, found,
+          mtSubstring) != NoMatch:
+        shift = 0
+      else:
+        discard fuzzyMatch(word, action.name, action.nameLower, found,
+            mtSubstring)
+    for (start, length) in found:
+      spans.add (start + shift, length)
+  spans.sort()
+  for (start, length) in spans:
+    if result.len > 0 and start <= result[^1][0] + result[^1][1]:
+      result[^1][1] = max(result[^1][1], start + length - result[^1][0])
+    else:
+      result.add (start, length)
 
 proc buildDefaultActions*(rest: string; defaultIndex: var int): seq[Action] =
   ## Default launcher view — MRU when empty, fuzzy search otherwise.
@@ -536,35 +674,73 @@ proc buildDefaultActions*(rest: string; defaultIndex: var int): seq[Action] =
       result.add Action(kind: akApp, label: ctx.allApps[i].name,
           exec: ctx.allApps[i].exec, appIndex: i, iconName: iconName)
   else:
-    var top = initHeapQueue[(int, int)]()
+    ## One ranking for all row kinds: an app has action -1, a desktop action
+    ## has its index within the app, a command has app -1 and action = the
+    ## shortcut index.
+    var top = initHeapQueue[tuple[score, app, action: int]]()
     let limit = max(DefaultAppSearchCap, ctx.config.maxVisibleItems * 8)
     let queryLower = toLower(rest)
+    let longEnough = queryLower.strip().runeLen >= MinExtrasQuery
+    let words = queryLower.splitWhitespace()
     let nowSec = epochTime().int64
     var spans: seq[(int, int)] = @[]
+    template offer(score, app, action: int) =
+      push(top, (score, app, action))
+      if top.len > limit: discard pop(top)
+    template boost(app: DesktopApp): int =
+      let key = appIdentity(app)
+      recentBoost(key) + usageBoost(key, nowSec)
+
     for i, app in ctx.allApps:
       let s = scoreApp(app, queryLower, spans)
       if s != NoMatch:
-        let key = appIdentity(app)
-        push(top, (s + recentBoost(key) + usageBoost(key, nowSec), i))
-        if top.len > limit: discard pop(top)
-    var ranked: seq[(int, int)] = @[]
+        offer(s + boost(app), i, -1)
+      if longEnough:
+        for j, action in app.desktopActions:
+          if actionMatches(words, app.nameLower, action):
+            offer(ActionScore + boost(app), i, j)
+    if longEnough:
+      for i, sc in ctx.shortcuts:
+        if sc.label.len > 0 and needsNoArgument(sc) and reachable(i):
+          let s = commandScore(queryLower, commandText(sc.label))
+          if s != NoMatch:
+            offer(s, -1, i)
+
+    var ranked: seq[tuple[score, app, action: int]] = @[]
     while top.len > 0: ranked.add pop(top)
-    ranked.sort(proc(a, b: (int, int)): int =
-      result = cmp(b[0], a[0])
-      if result == 0: result = cmpIgnoreCase(ctx.allApps[a[1]].name, ctx.allApps[b[1]].name)
+    ranked.sort(proc(a, b: tuple[score, app, action: int]): int =
+      result = cmp(b.score, a.score)
+      if result == 0: result = cmp(a.app < 0, b.app < 0)
+      if result == 0 and a.app >= 0:
+        result = cmpIgnoreCase(ctx.allApps[a.app].name, ctx.allApps[b.app].name)
+      if result == 0: result = cmp(a.action, b.action)
     )
+
+    ## All actions of the best app follow it when its name starts with the
+    ## query; their own ranked rows are then dropped.
+    var expanded = -1
+    if longEnough and ranked.len > 0 and ranked[0].app >= 0 and
+        ranked[0].action < 0 and
+        ctx.allApps[ranked[0].app].nameLower.startsWith(queryLower):
+      expanded = ranked[0].app
+
     for item in ranked:
-      let i = item[1]
-      let iconName = if ctx.config.showIcons: pickIcon(ctx.allApps[i]) else: ""
-      var rowSpans: seq[(int, int)] = @[]
-      discard scoreApp(ctx.allApps[i], queryLower, rowSpans)
-      result.add Action(kind: akApp, label: ctx.allApps[i].name,
-          exec: ctx.allApps[i].exec, appIndex: i, iconName: iconName,
-          spans: rowSpans)
-      let appLower = ctx.allApps[i].nameLower
-      if ctx.allApps[i].desktopActions.len > 0 and (appLower == queryLower or
-          appLower.startsWith(queryLower)):
-        addDesktopActionRows(result, i, rowSpans)
+      let i = item.app
+      if i < 0:
+        result.add commandRow(ctx.shortcuts[item.action], queryLower)
+      elif item.action < 0:
+        let iconName = if ctx.config.showIcons: pickIcon(ctx.allApps[i]) else: ""
+        var rowSpans: seq[(int, int)] = @[]
+        discard scoreApp(ctx.allApps[i], queryLower, rowSpans)
+        result.add Action(kind: akApp, label: ctx.allApps[i].name,
+            exec: ctx.allApps[i].exec, appIndex: i, iconName: iconName,
+            spans: rowSpans)
+        if i == expanded:
+          addDesktopActionRows(result, i, rowSpans)
+      elif i != expanded:
+        result.add desktopActionRow(i, ctx.allApps[i].desktopActions[item.action],
+            actionWordSpans(words, ctx.allApps[i],
+                ctx.allApps[i].desktopActions[item.action]))
 
   if result.len == 0:
     result.add Action(kind: akPlaceholder, label: "No applications found", exec: "")

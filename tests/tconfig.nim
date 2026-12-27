@@ -192,6 +192,9 @@ suite "Configuration and Shortcuts tests":
     for run in ["!ls -la", "! ls -la ", ":r ls -la"]:
       check parseCommand(run) == ParsedCommand(kind: ckRun, rest: "ls -la")
     check parseCommand("!") == ParsedCommand(kind: ckRun)
+    check parseCommand(":") == ParsedCommand(kind: ckCommands)
+    check parseCommand(":Nope x") ==
+        ParsedCommand(kind: ckCommands, rest: "nope")
     check parseCommand("firefox") ==
         ParsedCommand(kind: ckNone, rest: "firefox")
 
@@ -221,6 +224,8 @@ suite "Configuration and Shortcuts tests":
   test "default config contains no active theme blocks":
     check not defaultToml.contains("\n[[themes]]")
     loadConfigText(defaultToml)
+    check ctx.shortcuts.filterIt(it.confirm).mapIt(it.label) ==
+        @["Shutdown", "Reboot", "Logout"]
     check ctx.themeList.len == BuiltinThemes.len
     check ctx.config.themeName == "Default"
 

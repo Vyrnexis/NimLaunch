@@ -849,10 +849,10 @@ block keypad_enter_acts_as_enter:
   ctx.input.text = "typed"
   doAssert press(vimMode = false) == "row"
   doAssert press(vimMode = false, shift = true) == "typed"
-  ## In the Vim bar Enter runs the command, which rebuilds the list first.
+  ## In the Vim bar Enter runs the selected row of the list as it stands.
   ctx.dmenuItems = @[parseDmenuLine("zed")]
   ctx.vim = VimCommandState(active: true, line: LineEdit(text: "zed"))
-  doAssert press(vimMode = true) == "zed"
+  doAssert press(vimMode = true) == "row"
   ctx.config.vimMode = false
   ctx.vim = VimCommandState()
   ctx.dmenuItems = @[]
@@ -931,6 +931,203 @@ block openers_run_terminal_editors_in_the_terminal:
   doAssert openUrl("https://example.org")
   doAssert output() == "https://example.org"
 
+proc testAction(name: string): DesktopEntryAction =
+  DesktopEntryAction(name: name, exec: "run " & name,
+      nameLower: unicode.toLower(name))
+
+proc search(text: string): seq[string] =
+  ctx.input = LineEdit(text: text, cursor: text.len)
+  buildActions()
+  rowNames()
+
+block program_name_finds_apps_from_a_word_start:
+  resetSearchState()
+  var editor = testApp("Advanced Network Configuration")
+  editor.execName = "nm-connection-editor"
+  var emoji = testApp("Emoji Selector")
+  emoji.execName = "plasma-emojier"
+  ctx.allApps = @[editor, emoji]
+  doAssert search("nm-connection-editor") == @[editor.name]
+  doAssert search("plasma-emojier") == @[emoji.name]
+  doAssert search("emojier") == @[emoji.name]
+  doAssert ctx.actions[0].spans.len == 0
+  ## Mid-word hits in the program name do not count.
+  editor.name = "Zz"
+  editor.nameLower = "zz"
+  ctx.allApps = @[editor]
+  doAssert search("onnection") == @["No applications found"]
+  ctx.allApps = @[]
+  discard search("")
+
+block desktop_actions_expand_or_rank_on_their_own:
+  resetSearchState()
+  var fox = testApp("Firefox")
+  fox.desktopActions = @[testAction("New Window"),
+      testAction("New Private Window")]
+  var files = testApp("Files")
+  files.desktopActions = @[testAction("New Window")]
+  ctx.allApps = @[files, fox]
+  ## Too short to bring up actions.
+  doAssert search("f") == @["Files", "Firefox"]
+  doAssert search("fi") == @["Files", "Firefox"]
+  ## Only the best app is expanded (the other is a typo match), with no
+  ## duplicate rows.
+  doAssert search("fir") == @["Firefox", "Firefox · New Window",
+      "Firefox · New Private Window", "Files"]
+  doAssert search("fil") == @["Files", "Files · New Window", "Firefox"]
+  doAssert search("private") == @["Firefox · New Private Window"]
+  doAssert ctx.actions[0].kind == akAppAction
+  doAssert ctx.actions[0].desktopName == "New Private Window"
+  doAssert ctx.actions[0].spans == @[(15, 7)]
+  doAssert search("firefox private") == @["Firefox · New Private Window"]
+  doAssert ctx.actions[0].spans == @[(0, 7), (15, 7)]
+  ## Some word has to start a word of the action name.
+  doAssert search("fire rivate") == @["No applications found"]
+  doAssert search("window").len == 3
+  ## Overlapping words merge into one span.
+  doAssert search("priv private") == @["Firefox · New Private Window"]
+  doAssert ctx.actions[0].spans == @[(15, 7)]
+  var cafe = testApp("Café")
+  cafe.desktopActions = @[testAction("Éclair Mode")]
+  ctx.allApps = @[cafe]
+  doAssert search("caf écl") == @["Café · Éclair Mode"]
+  for (start, length) in ctx.actions[0].spans:
+    doAssert validateUtf8(ctx.actions[0].label[start ..< start + length]) == -1
+  ctx.allApps = @[]
+  discard search("")
+
+block own_commands_show_up_in_the_normal_view:
+  resetSearchState()
+  ctx.shortcuts = @[
+    Shortcut(label: "Shutdown", base: "systemctl poweroff", mode: smShell,
+        group: "sys", runMode: pamSpawn),
+    Shortcut(prefix: "st", label: "Steam games: ", base: "steam-menu",
+        mode: smShell, stayOpen: true),
+    Shortcut(prefix: "g", label: "Steam search", base: "u{query}", mode: smUrl),
+    Shortcut(prefix: "ssh", label: "Steam ssh", base: "ssh ", mode: smShell),
+    Shortcut(prefix: "q", label: "Steam query", base: "u?q=", mode: smUrl),
+    Shortcut(label: "Steam status", base: "status", mode: smShell, group: "svc"),
+    Shortcut(prefix: "t", label: "Steam shadowed", base: "x", mode: smShell),
+    Shortcut(label: "Steam hidden", base: "x", mode: smShell, group: "st")]
+  ctx.groupQueryModes["sys"] = gqmFilter
+  ctx.groupQueryModes["svc"] = gqmPass
+  ctx.allApps = @[testApp("Steam"), testApp("Thing", keywords = @["steam"])]
+  doAssert search("st") == @["Steam", "Thing"]
+  doAssert search("steam") == @["Steam", "Thing", "Steam games · :st"]
+  doAssert ctx.actions[2].spans == @[(0, 5)]
+  let found = ctx.actions[2]
+  doAssert search(":st")[0] == "Steam games: "
+  let direct = ctx.actions[0]
+  doAssert (found.kind, found.exec, found.shortcutMode, found.powerMode,
+      found.stayOpen) == (direct.kind, direct.exec, direct.shortcutMode,
+      direct.powerMode, direct.stayOpen)
+  doAssert search("shutdown") == @["Shutdown · :sys"]
+  doAssert ctx.actions[0].powerMode == pamSpawn
+  doAssert search("sdn") == @["No applications found"]
+  ctx.allApps = @[]
+  resetSearchState()
+  discard search("")
+
+block colon_lists_commands:
+  resetSearchState()
+  ctx.shortcuts = @[
+    Shortcut(prefix: "g", label: "Search Google: ", base: "u{query}", mode: smUrl),
+    Shortcut(prefix: "g", label: "Second", base: "u", mode: smUrl),
+    Shortcut(prefix: "s", label: "Shadowed", base: "u", mode: smUrl),
+    Shortcut(label: "Lock", base: "l", mode: smShell, group: "sys"),
+    Shortcut(label: "Reboot", base: "r", mode: smShell, group: "sys"),
+    Shortcut(label: "Hidden", base: "h", mode: smShell, group: "g")]
+  ctx.groupQueryModes["sys"] = gqmFilter
+  doAssert search(":") == @[":t  — Themes", ":s  — Search files",
+      ":c  — Config files", ":r  — Run a command", ":g  — Search Google",
+      ":sys  — 2 actions"]
+  doAssert ctx.actions.allIt(it.kind == akCommand)
+  doAssert search(":sy") == @[":sys  — 2 actions"]
+  doAssert ctx.actions[0].spans == @[(1, 2)]
+  doAssert search(":google") == @[":g  — Search Google"]
+  doAssert search(":zzz") == @["Unknown command"]
+  doAssert ctx.actions[0].kind == akPlaceholder
+  for dryRun in [false, true]:
+    ctx.dryRunMode = dryRun
+    ctx.shouldExit = false
+    discard search(":sy")
+    activateCurrentSelection()
+    doAssert ctx.input == LineEdit(text: ":sys ", cursor: 5)
+    doAssert rowNames() == @["Lock", "Reboot"]
+    doAssert not ctx.shouldExit
+  ctx.dryRunMode = false
+  ctx.dmenuMode = true
+  ctx.dmenuItems = @[parseDmenuLine("a: b")]
+  doAssert search(":") == @["a: b"]
+  ctx.dmenuMode = false
+  ctx.dmenuItems = @[]
+  resetSearchState()
+  discard search("")
+
+block vim_mode_keeps_the_command_bar_open:
+  resetSearchState()
+  ctx.config.vimMode = true
+  ctx.shortcuts = @[Shortcut(prefix: "g", label: "Google", base: "u", mode: smUrl)]
+  ctx.vim = VimCommandState()
+  ## Enter in the bar takes the selected row, not the first one.
+  openVimCommand(":")
+  moveSelectionBy(4)
+  executeVimCommand()
+  doAssert ctx.vim.active
+  doAssert (ctx.vim.prefix, ctx.vim.line.text) == (":", "g ")
+  doAssert ctx.vim.line.cursor == 2
+  doAssert ctx.input.text == ":g "
+  ## Also when the row is picked with the bar closed.
+  ctx.vim = VimCommandState()
+  discard search(":")
+  activateCurrentSelection()
+  doAssert ctx.vim.active and ctx.input.text == ":t "
+  endThemePreviewSession(false)
+  ctx.vim = VimCommandState()
+  ctx.config.vimMode = false
+  resetSearchState()
+  discard search("")
+
+block confirm_asks_before_running:
+  resetSearchState()
+  ctx.shortcuts = @[Shortcut(label: "Shutdown", base: "systemctl poweroff",
+      mode: smShell, group: "sys", confirm: true)]
+  ctx.groupQueryModes["sys"] = gqmFilter
+  ctx.dryRunMode = true
+  ctx.shouldExit = false
+  for query in [":sys", "shut"]:
+    let before = search(query)
+    activateCurrentSelection()
+    doAssert rowNames() == @["Cancel", "Yes: " & before[0]]
+    doAssert ctx.selectedIndex == 0 and not ctx.shouldExit
+    activateCurrentSelection()
+    doAssert rowNames() == before and not ctx.shouldExit
+  activateCurrentSelection()
+  doAssert ctx.actions[1].spans == @[(5, 4)]
+  doAssert search("shu") == @["Shutdown · :sys"]
+  activateCurrentSelection()
+  moveSelectionBy(1)
+  doAssert not ctx.shouldExit
+  activateCurrentSelection() # prints the command (dry run)
+  doAssert ctx.shouldExit
+  ctx.shouldExit = false
+  ctx.dryRunMode = false
+  resetSearchState()
+  discard search("")
+
+block confirmed_stay_open_action_returns_to_the_list:
+  resetSearchState()
+  ctx.shortcuts = @[Shortcut(prefix: "x", label: "Noop", base: "true",
+      mode: smShell, runMode: pamSpawn, stayOpen: true, confirm: true)]
+  ctx.shouldExit = false
+  discard search(":x")
+  activateCurrentSelection()
+  moveSelectionBy(1)
+  activateCurrentSelection()
+  doAssert rowNames() == @["Noop"] and not ctx.shouldExit
+  resetSearchState()
+  discard search("")
+
 proc withStateDirs(body: proc (stateDirPath, cacheDirPath: string)) =
   ## Run `body` with empty, private XDG state and cache directories.
   let root = getTempDir() / "nimlaunch-usage-test"
@@ -1004,3 +1201,21 @@ block usage_moves_from_cache_to_state:
     doAssert ctx.recentApps == @["only"]
   )
   resetSearchState()
+
+block vim_enter_runs_the_row_picked_with_arrows:
+  let saved = ctx
+  ctx.config.vimMode = true
+  ctx.dmenuMode = false
+  ctx.dryRunMode = true
+  ctx.shouldExit = false
+  ctx.groupQueryModes = {"g": gqmFilter}.toTable
+  ctx.shortcuts = @[
+    Shortcut(group: "g", label: "First", base: "one", mode: smShell, stayOpen: true),
+    Shortcut(group: "g", label: "Second", base: "two", mode: smShell, confirm: true)]
+  openVimCommand(":g")
+  moveSelectionBy(1)
+  executeVimCommand()
+  ## Only the second entry asks for confirmation.
+  doAssert confirming() and ctx.actions[1].exec == "two"
+  doAssert not ctx.shouldExit
+  ctx = saved

@@ -27,6 +27,7 @@ mode   = "url"
 | `mode` | `"url"` | `"url"`, `"shell"` or `"file"`; any other value means `url` |
 | `run_mode` | `"terminal"` | Shell mode only: `"terminal"` runs in your terminal, `"spawn"` runs in the background with no terminal |
 | `stay_open` | `false` | Keep NimLaunch open after the action succeeds (any mode) |
+| `confirm` | `false` | Ask before running (see [Confirmation](#confirmation)) |
 
 A shortcut needs `base` and either a `prefix` or a `group`; otherwise it is
 skipped. The built-in prefixes `s`, `c`, `t` and `r` always win
@@ -160,6 +161,44 @@ mode  = "shell"
 
 Usage: `:svc ssh` lists both entries; choosing the first runs
 `systemctl status ssh` in your terminal.
+
+## Finding Commands
+
+### From the normal search
+
+Type at least 3 characters of a shortcut's label, without any prefix. The row
+shows where it comes from, such as `Shutdown · :sys` or `Steam games · :st`, and
+runs exactly as it does there. The query has to occur in the label as written
+(no typo or initials matching), and the row ranks below apps that match as well.
+
+Only entries that need no argument appear: they have a `label`, `base` has no
+`{query}` and does not end in a space or `=`, and they are not in a `pass`
+group.
+
+### The command list
+
+`:` on its own lists the built-in commands (`:t`, `:s`, `:c`, `:r`), your prefix
+shortcuts and your groups. A word that is no command narrows the list: `:sy`
+matches command names by their start, `:theme` matches descriptions. `Enter`
+puts the command and a space into the input, ready for its argument (in Vim
+mode, in the command bar). In `--dmenu` mode `:` is ordinary text.
+
+## Confirmation
+
+```toml
+[[shortcuts]]
+group    = "sys"
+label    = "Shutdown"
+base     = "systemctl poweroff"
+mode     = "shell"
+run_mode = "spawn"
+confirm  = true
+```
+
+Choosing the entry, from any view, shows `Cancel` (selected) and
+`Yes: <label>`. `Yes` runs it, `Cancel` goes back to the list, typing searches
+again and `Esc` exits. The default config sets this for Shutdown, Reboot and
+Logout.
 
 ## Related Documentation
 

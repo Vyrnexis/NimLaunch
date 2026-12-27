@@ -20,11 +20,13 @@ type
     name*: string
     exec*: string
     icon*: string
+    nameLower*: string ## lowercased once so that searching does not allocate
 
   ## A single launchable application parsed from a `.desktop` file.
   DesktopApp* = object
     name*, nameLower*, exec*, desktopFile*: string
     desktopId*, workingDir*: string
+    execName*: string ## lowercase program name behind Exec= and its wrappers
     genericName*, genericLower*: string
     keywords*, keywordsLower*: seq[string]
     icon*: string
@@ -101,6 +103,7 @@ type
     group*: string # optional group label (e.g., "sys")
     runMode*: PowerActionMode = pamTerminal
     stayOpen*: bool = false
+    confirm*: bool = false ## ask "Cancel / Yes" before running
 
   ## What kind of thing the user can pick.
   ActionKind* = enum
@@ -112,6 +115,8 @@ type
     akFile,     # `:s` file search (open with default app)
     akShortcut, # configurable shortcut (URL/shell/file)
     akTheme,    # `:t` Theme selector
+    akCommand,  # row of the `:` command list; fills the input
+    akCancel,   # first row of a confirmation
     akPlaceholder
 
   ## Recognised input prefixes.
@@ -122,7 +127,8 @@ type
     ckSearch,   # `:s` file search
     ckGroup,    # user-defined group prefix
     ckShortcut, # custom shortcuts (e.g. :g, :wiki)
-    ckRun       # `:r` or `!` shell command
+    ckRun,      # `:r` or `!` shell command
+    ckCommands  # `:` or an unknown `:word`: list the commands
 
   ## A single selectable entry in the launcher.
   Action* = object
@@ -136,6 +142,7 @@ type
     shortcutMode*: ShortcutMode = smUrl
     powerMode*: PowerActionMode = pamTerminal
     stayOpen*: bool = false
+    confirm*: bool = false
     spans*: seq[(int, int)] ## matched (byte offset, byte length) ranges of label
 
   VimCommandState* = object

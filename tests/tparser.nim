@@ -52,6 +52,14 @@ suite "Parser tests":
     check getBaseExec("sudo nano") == "nano"
     check getBaseExec("pkexec gparted") == "gparted"
 
+  test "getBaseExec sees through wrappers given by path":
+    check getBaseExec("/usr/bin/flatpak run --branch=stable --arch=x86_64 " &
+        "--command=firefox --file-forwarding org.mozilla.firefox @@u %u @@") ==
+        "org.mozilla.firefox"
+    check getBaseExec("/usr/bin/env FOO=1 /opt/bin/foo") == "foo"
+    check getBaseExec("/bin/sh -c 'prog --opt'") == "prog"
+    check getBaseExec("/usr/bin/pkexec gparted") == "gparted"
+
   test "parseDesktopFile valid entry with actions":
     let tmp = getTempDir() / "nimlaunch_test_valid.desktop"
     writeFile(tmp, """[Desktop Entry]

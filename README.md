@@ -18,9 +18,10 @@ GPU-backed compositing; icons load through `SDL3_image`.
 
 ## Features
 - **Fuzzy matching, ranked by tier:** exact > prefix > word-boundary substring > substring > initials (`vsc` → Visual Studio Code) > letters in order (`ffx` → Firefox) > one typo (queries of 3+ characters). Matched letters are highlighted.
-- **Searches more than names:** an app's GenericName and Keywords are matched too (`browser` finds Firefox), ranked below name matches. Recent and frequently launched apps get a boost.
+- **Searches more than names:** an app's GenericName and Keywords are matched too (`browser` finds Firefox), as is its program name from a word start (`nm-connection-editor`), all ranked below name matches. Recent and frequently launched apps get a boost.
 - **Terminal apps:** `.desktop` entries with `Terminal=true` are listed and open in your terminal (`[terminal] program`, then `$TERMINAL`, then a built-in fallback list).
-- **Desktop actions:** apps that expose secondary launch actions list them.
+- **Desktop actions:** with 3+ characters, the best app (name starts with the query) lists its secondary launch actions, and any action can be searched by name (`private`, `firefox private`).
+- **Your commands in the normal search:** shortcuts that need no argument are found by label (`reboot` → `Reboot · :sys`), and `confirm = true` makes them ask first.
 - **Prefix commands:** `:t` themes, `:c` config files, `:s` file search, `:r` / `!` run a command, plus your own shortcuts and groups.
 - **Toggle hotkey:** launching NimLaunch while it is already open closes the running instance.
 - **Themes:** 84 built-in themes with live preview (`:t`); add or override themes with `[[themes]]`. The chosen theme persists in the state directory.
@@ -153,7 +154,8 @@ editing keys as the search box.
 
 | Prefix | Example | Description |
 | ------ | ------- | ----------- |
-| *none* | `fire` | Application search |
+| *none* | `fire` | Application search, plus desktop actions and your own commands |
+| `:` | `:` | List every command; `:sy` narrows the list and Enter fills one in |
 | `:t` | `:t nord` | Browse themes; ↑/↓ previews, Enter keeps the theme |
 | `:s` | `:s notes` | Search files (needs 2+ characters); requires `fd` or `locate` (`fd` is tried first) |
 | `:c` | `:c sway` | Search files in the XDG config directory (two levels deep) by relative path, such as `sway/config`, and open the match |

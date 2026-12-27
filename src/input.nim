@@ -5,8 +5,6 @@ import sdl3
 import ./[state, line_edit, app_core, gui]
 
 proc executeVimCommand*()
-proc syncVimCommand*()
-proc openVimCommand*(initial: string = "")
 proc closeVimCommand*(restoreInput = false; preserveBuffer = false)
 proc appendTextInput*(txt: string)
 
@@ -127,11 +125,6 @@ proc handleEditKey*(edit: var LineEdit; sym: Keycode; ctrlHeld: bool): EditResul
   else:
     erIgnored
 
-proc inputChanged() =
-  ## Re-filter after the search box text changed.
-  ctx.lastInputChangeMs = gui.nowMs()
-  buildActions()
-
 proc handleVimCommandKey*(sym: Keycode; ctrlHeld: bool): bool =
   ## Handle Vim command-line keys. Return true if the key was consumed.
   ## Backspace on an empty bar closes it.
@@ -210,32 +203,6 @@ proc handleVimKey*(sym: Keycode; modState: Keymod): bool =
 proc resetVimState*() =
   ctx.vim = VimCommandState()
 
-proc syncVimCommand*() =
-  ctx.input = LineEdit(text: ctx.vim.prefix & ctx.vim.line.text,
-      cursor: ctx.vim.prefix.len + ctx.vim.line.cursor)
-  inputChanged()
-
-proc openVimCommand*(initial: string = "") =
-  gui.clearTextComposition()
-  if not ctx.vim.active:
-    ctx.vim.savedInput = ctx.input.text
-    ctx.vim.savedSelectedIndex = ctx.selectedIndex
-    ctx.vim.savedViewOffset = ctx.viewOffset
-    ctx.vim.restorePending = true
-  if initial.len > 0 and (initial[0] == ':' or initial[0] == '!'):
-    ctx.vim.prefix = initial[0 .. 0]
-    ctx.vim.line.text = initial[1 .. ^1]
-  else:
-    ctx.vim.prefix = ""
-    if initial.len == 0 and ctx.vim.lastSearch.len > 0:
-      ctx.vim.line.text = ctx.vim.lastSearch
-    else:
-      ctx.vim.line.text = initial
-  ctx.vim.line.cursor = ctx.vim.line.text.len
-  ctx.vim.active = true
-  ctx.vim.pendingG = false
-  syncVimCommand()
-
 proc closeVimCommand*(restoreInput = false; preserveBuffer = false) =
   gui.clearTextComposition()
   let savedInput = ctx.vim.savedInput
@@ -276,17 +243,21 @@ proc closeVimCommand*(restoreInput = false; preserveBuffer = false) =
   ctx.vim.restorePending = false
 
 proc executeVimCommand*() =
+  ## Run the selected row. The list already follows the bar's text, so it is
+  ## not rebuilt: that would throw away the row picked with the arrow keys.
   gui.clearTextComposition()
+  if ctx.selectedIndex in 0..<ctx.actions.len and
+      (confirming() or ctx.actions[ctx.selectedIndex].kind == akCommand):
+    activateCurrentSelection() # these rows keep the bar open
+    return
   let trimmed = (ctx.vim.prefix & ctx.vim.line.text).strip()
   closeVimCommand(preserveBuffer = false)
   if trimmed.len == 0:
     return
   ctx.input = LineEdit(text: trimmed, cursor: trimmed.len)
-  inputChanged()
-  if trimmed.len == 0 or (trimmed[0] != ':' and trimmed[0] != '!'):
+  if trimmed[0] != ':' and trimmed[0] != '!':
     ctx.vim.lastSearch = trimmed
-  if ctx.actions.len > 0:
-    activateCurrentSelection()
+  activateCurrentSelection()
 
 proc appendTextInput*(txt: string) =
   if txt.len == 0: return
@@ -456,7 +427,8 @@ proc handleMouseButton*(ev: Event): bool =
   let row = gui.rowAt(ev.button.x, ev.button.y)
   if row < 0:
     return false
-  if row == ctx.selectedIndex or ev.button.clicks >= 2:
+  ## A double-click that opened a confirmation must not also hit "Yes".
+  if row == ctx.selectedIndex or (ev.button.clicks >= 2 and not confirming()):
     selectIndex(row)
     activateCurrentSelection()
   else:

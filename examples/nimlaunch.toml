@@ -109,8 +109,8 @@ base   = "~/Downloads/{query}"
 mode   = "file"
 
 # ── Group: sys (filter) ─────────────────────────────────────────────────────
-# Type `:sys`, then a few letters. The power menu script asks before it
-# reboots or shuts down, so those are left to it.
+# Type `:sys`, then a few letters, or just search "reboot". `confirm = true`
+# asks "Cancel / Yes" first. The power menu script asks in its own menu.
 
 [[shortcuts]]
 group    = "sys"
@@ -125,6 +125,30 @@ label    = "Suspend"
 base     = "systemctl suspend"
 mode     = "shell"
 run_mode = "spawn"
+
+[[shortcuts]]
+group    = "sys"
+label    = "Shutdown"
+base     = "systemctl poweroff"
+mode     = "shell"
+run_mode = "spawn"
+confirm  = true
+
+[[shortcuts]]
+group    = "sys"
+label    = "Reboot"
+base     = "systemctl reboot"
+mode     = "shell"
+run_mode = "spawn"
+confirm  = true
+
+[[shortcuts]]
+group    = "sys"
+label    = "Logout"
+base     = "loginctl terminate-user $USER"
+mode     = "shell"
+run_mode = "spawn"
+confirm  = true
 
 [[shortcuts]]
 group    = "sys"
