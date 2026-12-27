@@ -450,12 +450,12 @@ proc buildSearchActions*(rest: string): seq[Action] =
   gui.notifyStatus("Searching…", 1200)
   let restLower = toLower(rest)
 
-  var paths: seq[string]
+  var hits: SearchHits
   if lastSearchQuery.len > 0 and rest.len >= lastSearchQuery.len and
-     rest.startsWith(lastSearchQuery) and lastSearchResults.len > 0 and
-     lastSearchResults.len < SearchFdCap:
-    paths = narrowSearchPaths(lastSearchResults, restLower)
-  elif getCachedSearchResults(rest, paths):
+     rest.startsWith(lastSearchQuery) and lastSearchHits.paths.len > 0 and
+     not lastSearchHits.capped:
+    hits.paths = narrowSearchPaths(lastSearchHits.paths, restLower)
+  elif getCachedSearchResults(rest, hits):
     discard
   else:
     if pendingSearchQuery != rest:
@@ -466,7 +466,7 @@ proc buildSearchActions*(rest: string): seq[Action] =
     return @[Action(kind: akPlaceholder, label: "Searching…", exec: "")]
 
   lastSearchQuery = rest
-  lastSearchResults = paths
+  lastSearchHits = hits
 
   let homeDir = homeDirNoSlash()
   let homeDepth = homeDir.count('/')
@@ -474,8 +474,7 @@ proc buildSearchActions*(rest: string): seq[Action] =
   let showCap = max(ctx.config.maxVisibleItems, 40)
   let queryLower = restLower
 
-  for idx in 0 ..< paths.len:
-    let path = paths[idx]
+  for path in hits.paths:
     let fileName = path.extractFilename
     let score = scoreSearchCandidate(rest, queryLower, fileName, path, homeDir, homeDepth)
     if score == NoMatch:

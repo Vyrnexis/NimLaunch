@@ -547,18 +547,18 @@ block file_search_finds_folders_hidden_and_ignored_files:
         break
       sleep(10)
     doAssert response.generation == generation
-    doAssert response.paths.sorted == @[root / ".needle-hidden",
+    doAssert response.hits.paths.sorted == @[root / ".needle-hidden",
         root / "needle-dir", root / "repo" / "needle-ignored"]
     ## Folders are marked in the list.
     resetSearchState()
     lastSearchQuery = "needle"
-    lastSearchResults = response.paths
+    lastSearchHits = response.hits
     ctx.lastInputChangeMs = -SearchDebounceMs
     let rows = buildSearchActions("needle")
     doAssert rows.anyIt(it.label.startsWith("needle-dir/ — "))
     doAssert rows.anyIt(it.label.startsWith(".needle-hidden — "))
     lastSearchQuery = ""
-    lastSearchResults = @[]
+    lastSearchHits = SearchHits()
 
 block fallback_fonts_load_on_demand_and_keep_the_line_height:
   ## Needs real fonts; skipped where they are not installed.
@@ -1260,6 +1260,70 @@ block confirmed_stay_open_action_returns_to_the_list:
   doAssert rowNames() == @["Noop"] and not ctx.shouldExit
   resetSearchState()
   discard search("")
+
+block leaving_a_confirmation_returns_to_its_row:
+  resetSearchState()
+  ctx.shouldExit = false
+  for label in ["One", "Two", "Three"]:
+    ctx.shortcuts.add Shortcut(label: label, base: "true", mode: smShell,
+        runMode: pamSpawn, stayOpen: true, group: "sys", confirm: true)
+  ctx.groupQueryModes["sys"] = gqmFilter
+  for answer in 0..1: # Cancel, then Yes on an action that stays open
+    discard search(":sys")
+    moveSelectionBy(2)
+    let picked = ctx.actions[2].label
+    activateCurrentSelection()
+    doAssert confirming() and ctx.selectedIndex == 0
+    moveSelectionBy(answer)
+    activateCurrentSelection()
+    doAssert ctx.selectedIndex == 2 and ctx.actions[2].label == picked
+  resetSearchState()
+  discard search("")
+
+block capped_file_search_is_not_narrowed:
+  ## A longer query must ask the finder again when the shorter one was cut off.
+  if fileSearchAvailable():
+    resetSearchState()
+    searchCache.clear()
+    let dir = getTempDir() / "nimlaunch-capped-test"
+    createDir(dir)
+    writeFile(dir / "needle-1", "")
+    defer:
+      stopSearchWorker()
+      pendingSearchQuery.setLen(0)
+      pendingSearchGeneration = 0
+      lastSearchQuery = ""
+      lastSearchHits = SearchHits()
+      removeDir(dir)
+    ctx.lastInputChangeMs = -SearchDebounceMs
+    for capped in [false, true]:
+      lastSearchQuery = "needle"
+      lastSearchHits = SearchHits(paths: @[dir / "needle-1"], capped: capped)
+      let rows = buildSearchActions("needle-1")
+      doAssert (rows[0].kind == akPlaceholder) == capped
+
+block finder_cap_counts_dropped_lines:
+  ## Broken links are not listed but still use up the finder's limit.
+  if findExe("fd").len > 0:
+    let root = getTempDir() / "nimlaunch-cap-count-test"
+    let oldHome = getEnv("HOME")
+    removeDir(root)
+    createDir(root)
+    defer:
+      stopSearchWorker()
+      putEnv("HOME", oldHome)
+      removeDir(root)
+    putEnv("HOME", root)
+    for i in 0..<SearchFdCap:
+      createSymlink("missing", root / "needle-" & $i)
+    discard requestFileSearch("needle")
+    var response: SearchResponse
+    for _ in 0..<500:
+      if pollFileSearch(response):
+        break
+      sleep(10)
+    doAssert response.complete
+    doAssert response.hits.capped and response.hits.paths.len == 0
 
 proc withStateDirs(body: proc (stateDirPath, cacheDirPath: string)) =
   ## Run `body` with empty, private XDG state and cache directories.

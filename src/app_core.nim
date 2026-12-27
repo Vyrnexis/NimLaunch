@@ -116,12 +116,12 @@ proc pollSearchUpdates*(): bool =
       pendingSearchQuery.setLen(0)
       pendingSearchGeneration = 0
       if response.complete:
-        cacheSearchResults(response.query, response.paths)
+        cacheSearchResults(response.query, response.hits)
       let parsed = parseCommand(ctx.input.text)
       if parsed.kind == ckSearch:
         if response.complete and parsed.rest == response.query:
           lastSearchQuery = response.query
-          lastSearchResults = response.paths
+          lastSearchHits = response.hits
         buildActions()
         result = true
 
@@ -171,6 +171,15 @@ proc confirming*(): bool =
   ## True while the list is the "Cancel / Yes" pair.
   ctx.actions.len > 0 and ctx.actions[0].kind == akCancel
 
+var confirmOrigin: tuple[selected, offset: int] ## the row that asked
+
+proc leaveConfirmation() =
+  ## Back to the list, on the row the confirmation came from.
+  buildActions()
+  if confirmOrigin.selected in 0..<ctx.actions.len:
+    ctx.selectedIndex = confirmOrigin.selected
+    ctx.viewOffset = confirmOrigin.offset
+
 proc showConfirmation(a: Action) =
   const yesPrefix = "Yes: "
   var yes = a
@@ -178,6 +187,7 @@ proc showConfirmation(a: Action) =
   yes.label = yesPrefix & a.label
   for span in yes.spans.mitems:
     span[0] += yesPrefix.len
+  confirmOrigin = (ctx.selectedIndex, ctx.viewOffset)
   ctx.actions = @[Action(kind: akCancel, label: "Cancel"), yes]
   ctx.selectedIndex = 0
   ctx.viewOffset = 0
@@ -207,7 +217,7 @@ proc performAction*(a: Action) =
     return
   ## These only change the list, so they behave the same with --dry-run.
   if a.kind == akCancel:
-    buildActions()
+    leaveConfirmation()
     return
   if a.kind == akCommand:
     fillCommand(a.exec & " ")
@@ -294,7 +304,7 @@ proc performAction*(a: Action) =
     ctx.shouldExit = true
   elif confirming():
     ## "Yes" on a stay_open or failed action: back to the list it came from.
-    buildActions()
+    leaveConfirmation()
 
 proc acceptTypedText*(): bool =
   ## Dmenu mode: return the raw typed input as the selection, like dmenu/rofi.
