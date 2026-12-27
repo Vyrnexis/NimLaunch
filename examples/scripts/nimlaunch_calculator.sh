@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 # NimLaunch example: interactive calculator.
 #
-# Type an expression and press Shift+Enter (or Enter while the list shows "No
-# matches"): the answer appears as the first row, above your earlier
-# calculations. Pick the answer, or any earlier row, to copy its result to the
-# clipboard and quit. Esc quits without copying. Because plain Enter chooses
-# the highlighted row, Shift+Enter is the safe way to evaluate.
+# Type an expression and press Enter: the answer appears as the first row, above
+# your earlier calculations. Press Enter again to copy it to the clipboard and
+# quit, or pick an earlier row to copy that one. Esc quits without copying.
 #
 # Supported: + - * / % ^ and parentheses, sqrt() sin() cos() atan() ln() exp(),
-# and pi. Anything else is rejected before it reaches bc.
+# and pi. Anything else is rejected.
 #
-# Dependencies: nimlaunch, bc. Optional: wl-copy or xclip (clipboard; the
+# Dependencies: nimlaunch, awk. Optional: wl-copy or xclip (clipboard; the
 #               result is printed without them), notify-send.
 # Start with an expression: nimlaunch_calculator.sh "2 * (3 + 4)"
 #
@@ -24,18 +22,27 @@
 set -euo pipefail
 
 NIMLAUNCH_BIN="${NIMLAUNCH_BIN:-nimlaunch}"
-BC_BIN="${BC_BIN:-bc}"
+AWK_BIN="${AWK_BIN:-awk}"
 WL_COPY_BIN="${WL_COPY_BIN:-wl-copy}"
 XCLIP_BIN="${XCLIP_BIN:-xclip}"
-HINT="Type an expression, then press Shift+Enter"
+HINT="Type an expression, then press Enter"
+
+# Stops with status $1 and a message. Started from NimLaunch there is no terminal
+# to read it in, so it is shown as a notification too.
+fail() {
+  printf 'nimlaunch_calculator: %s\n' "$2" >&2
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "NimLaunch" "$2" -i dialog-error || true
+  fi
+  exit "$1"
+}
 
 # Exits with an actionable message when a required command is unavailable.
 require_command() {
   local command_name="$1"
 
   if ! command -v "$command_name" >/dev/null 2>&1; then
-    printf 'nimlaunch_calculator: required command not found: %s\n' "$command_name" >&2
-    exit 127
+    fail 127 "required command not found: $command_name"
   fi
 }
 
@@ -60,43 +67,54 @@ notify() {
 # Evaluates expression $1. On success sets `result` and returns 0; otherwise
 # sets `error` and returns 1.
 evaluate() {
-  local expression="${1,,}" output
-  local allowed='^([-+*/%^(),.[:space:][:digit:]]|[scale]\(|sqrt\()+$'
+  local expression="${1,,}" checked output
+  local allowed='^[-+*/%^()._[:space:][:digit:]]+$'
+  local number='[0-9.]' space='[[:space:]]'
 
   expression="${expression//×/*}"
   expression="${expression//÷//}"
-  expression="${expression//"sin("/"s("}"
-  expression="${expression//"cos("/"c("}"
-  expression="${expression//"atan("/"a("}"
-  expression="${expression//"ln("/"l("}"
-  expression="${expression//"exp("/"e("}"
-  expression="${expression//pi/(4*a(1))}"
+  expression="${expression//"ln("/"log("}"
+  expression="${expression//pi/(3.141592653589793)}"
 
-  # Only digits, operators, brackets and the bc functions s c a l e sqrt remain.
+  # With the known functions blanked out only digits and operators may remain:
+  # the text becomes part of an awk program.
+  checked="$expression"
+  for output in sqrt sin cos atan log exp; do
+    checked="${checked//"$output("/_(}"
+  done
   if [[ -z "${expression//[[:space:]]/}" ]]; then
     error="Empty expression"
     return 1
   fi
-  if [[ ! "$expression" =~ $allowed ]]; then
+  if [[ "$expression" == *_* || ! "$checked" =~ $allowed ]]; then
     error="Unsupported characters in: $1"
     return 1
   fi
-
-  # bc -l loads the math library; scale=12 keeps the output readable.
-  output="$(printf 'scale=12\n%s\n' "$expression" | BC_LINE_LENGTH=0 "$BC_BIN" -l 2>&1)" || true
-  output="${output//$'\\\n'/}"
-  if [[ ! "$output" =~ ^-?[0-9]*\.?[0-9]+$ ]]; then
+  # awk would join "2 (3)" to 23 and read a leading "/" as a pattern.
+  if [[ "$checked" =~ $number$space*[_\(] || "$checked" =~ \)$space*[0-9._\(] ||
+    "$checked" =~ $number$space+$number ]]; then
+    error="Use * to multiply: $1"
+    return 1
+  fi
+  if [[ "$checked" =~ (^|[-+*/%^\(])$space*[/] || "$checked" =~ [.][0-9]*[.] ||
+    "$checked" =~ [+][+]|-- ]]; then
     error="Invalid expression: $1"
     return 1
   fi
 
-  # Tidy: .5 -> 0.5, 2.500000000000 -> 2.5, 4.000000000000 -> 4.
-  [[ "$output" == .* ]] && output="0$output"
-  [[ "$output" == -.* ]] && output="-0${output#-}"
-  if [[ "$output" == *.* ]]; then
-    output="${output%"${output##*[!0]}"}"
-    output="${output%.}"
+  # Whole numbers print in full; anything else is rounded to 12 digits.
+  output="$(LC_ALL=C "$AWK_BIN" "
+    function atan(x) { return atan2(x, 1) }
+    BEGIN {
+      value = $expression
+      whole = value == int(value) && value < 1e15 && value > -1e15
+      printf whole ? \"%.0f\" : \"%.12g\", value
+    }" 2>/dev/null)" || output=""
+  if [[ ! "$output" =~ ^-?[0-9]+([.][0-9]+)?(e[-+][0-9]+)?$ ]]; then
+    error="Invalid expression: $1"
+    return 1
   fi
+  [[ "$output" != "-0" ]] || output=0
   result="$output"
 }
 
@@ -115,7 +133,7 @@ copy_result() {
 }
 
 require_command "$NIMLAUNCH_BIN"
-require_command "$BC_BIN"
+require_command "$AWK_BIN"
 
 # History, newest first: expression and result are kept in parallel arrays.
 declare -a history_expressions=() history_results=()
@@ -149,7 +167,7 @@ while true; do
       item "${history_expressions[$index]} = ${history_results[$index]}" accessories-calculator
     done
     item "$HINT" dialog-information
-  } | "$NIMLAUNCH_BIN" --dmenu -p "Calc:")" || cancelled $?
+  } | "$NIMLAUNCH_BIN" --dmenu --input -p "Calc:")" || cancelled $?
 
   previous_error="$error"
   error=""

@@ -6,11 +6,12 @@
 #   niri      niri msg -j windows        (jq)
 #   Hyprland  hyprctl -j clients         (jq)
 #   sway      swaymsg -t get_tree        (jq)
+#   KDE       KWin over D-Bus            (busctl, jq)
 #   X11       wmctrl -lx                 (any EWMH window manager)
-# Force one with NIMLAUNCH_WINDOWS_BACKEND=niri|hyprland|sway|x11.
+# Force one with NIMLAUNCH_WINDOWS_BACKEND=niri|hyprland|sway|kde|x11.
 #
 # Dependencies: nimlaunch, plus the tools in the list above. jq is required for
-#               niri, Hyprland and sway only.
+#               every one of them except X11.
 #
 # Bind it in nimlaunch.toml:
 #   [[shortcuts]]
@@ -26,19 +27,29 @@ NIRI_BIN="${NIRI_BIN:-niri}"
 HYPRCTL_BIN="${HYPRCTL_BIN:-hyprctl}"
 SWAYMSG_BIN="${SWAYMSG_BIN:-swaymsg}"
 WMCTRL_BIN="${WMCTRL_BIN:-wmctrl}"
+BUSCTL_BIN="${BUSCTL_BIN:-busctl}"
 JQ_BIN="${JQ_BIN:-jq}"
 
 # jq filter tail shared by the JSON backends: turns [id, app, title] into one
 # tab-separated row with tabs and newlines in the values replaced by spaces.
 ROW='map(tostring | gsub("[\\t\\r\\n]"; " ")) | join("\t")'
 
+# Stops with status $1 and a message. Started from NimLaunch there is no terminal
+# to read it in, so it is shown as a notification too.
+fail() {
+  printf 'nimlaunch_windows: %s\n' "$2" >&2
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "NimLaunch" "$2" -i dialog-error || true
+  fi
+  exit "$1"
+}
+
 # Exits with an actionable message when a required command is unavailable.
 require_command() {
   local command_name="$1"
 
   if ! command -v "$command_name" >/dev/null 2>&1; then
-    printf 'nimlaunch_windows: required command not found: %s\n' "$command_name" >&2
-    exit 127
+    fail 127 "required command not found: $command_name"
   fi
 }
 
@@ -70,14 +81,13 @@ index_of() {
 # Prints the window backend for this session.
 detect_backend() {
   case "${NIMLAUNCH_WINDOWS_BACKEND:-}" in
-    niri | hyprland | sway | x11)
+    niri | hyprland | sway | kde | x11)
       printf '%s' "$NIMLAUNCH_WINDOWS_BACKEND"
       return 0
       ;;
     "") ;;
     *)
-      printf 'nimlaunch_windows: unknown backend: %s\n' "$NIMLAUNCH_WINDOWS_BACKEND" >&2
-      exit 2
+      fail 2 "unknown backend: $NIMLAUNCH_WINDOWS_BACKEND"
       ;;
   esac
   if [[ -n "${NIRI_SOCKET:-}" ]]; then
@@ -86,11 +96,12 @@ detect_backend() {
     printf 'hyprland'
   elif [[ -n "${SWAYSOCK:-}" ]]; then
     printf 'sway'
+  elif [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
+    printf 'kde'
   elif [[ -n "${DISPLAY:-}" ]]; then
     printf 'x11'
   else
-    printf 'nimlaunch_windows: no supported compositor or X11 display detected\n' >&2
-    exit 1
+    fail 1 "no supported compositor or X11 display detected"
   fi
 }
 
@@ -107,6 +118,11 @@ require_hyprland() {
 
 require_sway() {
   require_command "$SWAYMSG_BIN"
+  require_command "$JQ_BIN"
+}
+
+require_kde() {
+  require_command "$BUSCTL_BIN"
   require_command "$JQ_BIN"
 }
 
@@ -144,6 +160,22 @@ list_sway() {
 
 focus_sway() {
   "$SWAYMSG_BIN" "[con_id=$1] focus" >/dev/null
+}
+
+# KWin offers its windows to KRunner; an empty search matches all of them. The
+# fields are id, title, icon, type, relevance and properties.
+kwin_runner() {
+  "$BUSCTL_BIN" --user --json=short call org.kde.KWin /WindowsRunner org.kde.krunner1 "$@"
+}
+
+# KWin can report a window more than once, for each way it matches; keep the first.
+list_kde() {
+  kwin_runner Match s "" | "$JQ_BIN" -r ".data[0][] | [.[0], .[2], .[1]] | $ROW" |
+    awk -F '\t' '!seen[$1]++'
+}
+
+focus_kde() {
+  kwin_runner Run ss "$1" "" >/dev/null
 }
 
 # wmctrl -lx prints: id desktop instance.Class host title... (desktop -1 is a
@@ -186,8 +218,7 @@ while IFS=$'\t' read -r id app title; do
 done < <("list_$backend")
 
 ((${#window_ids[@]} > 0)) || {
-  printf 'nimlaunch_windows: no windows found\n' >&2
-  exit 1
+  fail 1 "no windows found"
 }
 
 selection="$(
@@ -198,8 +229,7 @@ selection="$(
 [[ -n "$selection" ]] || exit 0
 
 index="$(index_of "$selection" "${window_labels[@]}")" || {
-  printf 'nimlaunch_windows: no such window: %s\n' "$selection" >&2
-  exit 1
+  fail 1 "no such window: $selection"
 }
 
 "focus_$backend" "${window_ids[$index]}"

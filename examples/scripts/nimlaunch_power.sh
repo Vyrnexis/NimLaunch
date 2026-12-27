@@ -21,13 +21,22 @@ NIMLAUNCH_BIN="${NIMLAUNCH_BIN:-nimlaunch}"
 SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-systemctl}"
 LOGINCTL_BIN="${LOGINCTL_BIN:-loginctl}"
 
+# Stops with status $1 and a message. Started from NimLaunch there is no terminal
+# to read it in, so it is shown as a notification too.
+fail() {
+  printf 'nimlaunch_power: %s\n' "$2" >&2
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "NimLaunch" "$2" -i dialog-error || true
+  fi
+  exit "$1"
+}
+
 # Exits with an actionable message when a required command is unavailable.
 require_command() {
   local command_name="$1"
 
   if ! command -v "$command_name" >/dev/null 2>&1; then
-    printf 'nimlaunch_power: required command not found: %s\n' "$command_name" >&2
-    exit 127
+    fail 127 "required command not found: $command_name"
   fi
 }
 
@@ -98,7 +107,6 @@ case "$choice" in
   "Shut down") if confirm "shut down"; then "$SYSTEMCTL_BIN" poweroff; fi ;;
   "") ;;
   *)
-    printf 'nimlaunch_power: no such action: %s\n' "$choice" >&2
-    exit 1
+    fail 1 "no such action: $choice"
     ;;
 esac

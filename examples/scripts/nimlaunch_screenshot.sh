@@ -4,11 +4,12 @@
 # Pick what to capture and where to put it: the clipboard or a PNG file in
 # $XDG_PICTURES_DIR/Screenshots (default ~/Pictures/Screenshots). The tools
 # follow your session:
+#   KDE       Spectacle, which saves to its own folder
 #   niri      `niri msg action screenshot*`; niri decides where the image goes
 #   Wayland   grim + slurp, with wl-copy for the clipboard
 #   X11       maim, with xclip for the clipboard
-# Window capture needs a way to list window geometry: Hyprland (hyprctl + jq),
-# sway (swaymsg + jq), niri or X11 with xdotool; elsewhere that row is hidden.
+# Window capture works on KDE, niri, Hyprland (hyprctl + jq), sway (swaymsg +
+# jq) and X11 with xdotool; elsewhere that row is hidden.
 #
 # Skip the menu in a key binding: nimlaunch_screenshot.sh area clipboard
 #   (first argument area|full|window, second clipboard|file)
@@ -25,6 +26,7 @@
 set -euo pipefail
 
 NIMLAUNCH_BIN="${NIMLAUNCH_BIN:-nimlaunch}"
+SPECTACLE_BIN="${SPECTACLE_BIN:-spectacle}"
 NIRI_BIN="${NIRI_BIN:-niri}"
 GRIM_BIN="${GRIM_BIN:-grim}"
 SLURP_BIN="${SLURP_BIN:-slurp}"
@@ -36,13 +38,22 @@ HYPRCTL_BIN="${HYPRCTL_BIN:-hyprctl}"
 SWAYMSG_BIN="${SWAYMSG_BIN:-swaymsg}"
 JQ_BIN="${JQ_BIN:-jq}"
 
+# Stops with status $1 and a message. Started from NimLaunch there is no terminal
+# to read it in, so it is shown as a notification too.
+fail() {
+  printf 'nimlaunch_screenshot: %s\n' "$2" >&2
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "NimLaunch" "$2" -i dialog-error || true
+  fi
+  exit "$1"
+}
+
 # Exits with an actionable message when a required command is unavailable.
 require_command() {
   local command_name="$1"
 
   if ! command -v "$command_name" >/dev/null 2>&1; then
-    printf 'nimlaunch_screenshot: required command not found: %s\n' "$command_name" >&2
-    exit 127
+    fail 127 "required command not found: $command_name"
   fi
 }
 
@@ -64,9 +75,11 @@ notify() {
   fi
 }
 
-# Prints the capture backend: niri, wayland or x11.
+# Prints the capture backend: kde, niri, wayland or x11.
 detect_backend() {
-  if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+  if [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] && command -v "$SPECTACLE_BIN" >/dev/null 2>&1; then
+    printf 'kde'
+  elif [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
     if [[ -n "${NIRI_SOCKET:-}" ]] && command -v "$NIRI_BIN" >/dev/null 2>&1; then
       printf 'niri'
     else
@@ -75,15 +88,14 @@ detect_backend() {
   elif [[ -n "${DISPLAY:-}" ]]; then
     printf 'x11'
   else
-    printf 'nimlaunch_screenshot: no Wayland or X11 session detected\n' >&2
-    exit 1
+    fail 1 "no Wayland or X11 session detected"
   fi
 }
 
 # Succeeds when the current session can capture a single window.
 window_capture_supported() {
   case "$backend" in
-    niri) return 0 ;;
+    kde | niri) return 0 ;;
     x11) command -v "$XDOTOOL_BIN" >/dev/null 2>&1 ;;
     wayland)
       command -v "$JQ_BIN" >/dev/null 2>&1 &&
@@ -114,6 +126,19 @@ window_regions() {
       | select(.pid != null and .visible == true)
       | "\(.rect.x),\(.rect.y) \(.rect.width)x\(.rect.height)"'
   fi
+}
+
+# Spectacle captures, saves to its configured folder and notifies by itself.
+capture_kde() {
+  local -a args=(--background)
+
+  case "$1" in
+    area) args+=(--region) ;;
+    full) args+=(--fullscreen) ;;
+    window) args+=(--activewindow) ;;
+  esac
+  [[ "$2" == file ]] || args+=(--copy-image)
+  "$SPECTACLE_BIN" "${args[@]}"
 }
 
 # niri owns the whole flow: its screenshot UI copies and saves as configured.
@@ -223,8 +248,7 @@ if [[ -z "$mode" ]]; then
     fi
   done
   [[ -n "$mode" ]] || {
-    printf 'nimlaunch_screenshot: no such entry: %s\n' "$selection" >&2
-    exit 1
+    fail 1 "no such entry: $selection"
   }
   # Let NimLaunch's window disappear before the compositor captures the screen.
   sleep 0.3

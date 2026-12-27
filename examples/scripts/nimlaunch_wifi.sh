@@ -2,8 +2,8 @@
 # NimLaunch example: Wi-Fi networks via NetworkManager.
 #
 # Lists nearby networks with signal strength and security, strongest first, and
-# connects to the one you pick. Saved networks connect straight away; the
-# connected one disconnects. For a new secured network the script asks for the
+# connects to the one you pick. Saved networks connect straight away; picking the
+# connected one asks before it disconnects. For a new secured network the script asks for the
 # password in a second NimLaunch prompt, which hides what you type (see
 # docs/dmenu.md, "Free text"). nmcli receives the password as an argument, so
 # use this on a machine you trust. Rows also rescan and toggle the Wi-Fi radio.
@@ -25,13 +25,22 @@ NIMLAUNCH_BIN="${NIMLAUNCH_BIN:-nimlaunch}"
 NMCLI_BIN="${NMCLI_BIN:-nmcli}"
 RESCAN_LABEL="Rescan networks"
 
+# Stops with status $1 and a message. Started from NimLaunch there is no terminal
+# to read it in, so it is shown as a notification too.
+fail() {
+  printf 'nimlaunch_wifi: %s\n' "$2" >&2
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "NimLaunch" "$2" -i dialog-error || true
+  fi
+  exit "$1"
+}
+
 # Exits with an actionable message when a required command is unavailable.
 require_command() {
   local command_name="$1"
 
   if ! command -v "$command_name" >/dev/null 2>&1; then
-    printf 'nimlaunch_wifi: required command not found: %s\n' "$command_name" >&2
-    exit 127
+    fail 127 "required command not found: $command_name"
   fi
 }
 
@@ -165,6 +174,12 @@ activate_network() {
   local ssid="${ssids[$1]}" security="${securities[$1]}" password output
 
   if ((actives[$1])); then
+    # It is usually the first row, so a stray Enter must not cut the connection.
+    output="$({
+      item "Stay connected" dialog-cancel
+      item "Disconnect" network-wireless-disconnected
+    } | "$NIMLAUNCH_BIN" --dmenu -p "$ssid:")" || return 0
+    [[ "$output" == "Disconnect" ]] || return 0
     if output="$("$NMCLI_BIN" connection down id "$ssid" 2>&1)"; then
       notify "Disconnected from $ssid"
     else
@@ -242,8 +257,7 @@ while true; do
       exit 0
       ;;
     *)
-      printf 'nimlaunch_wifi: no such entry: %s\n' "$selection" >&2
-      exit 1
+      fail 1 "no such entry: $selection"
       ;;
   esac
 done

@@ -189,6 +189,7 @@ type
     dmenuMode*: bool
     dmenuItems*: seq[DmenuItem]
     dmenuIndexMode*: bool ## print the input line index instead of its text
+    dmenuInputMode*: bool ## --input: typed text is the first row, rows are not filtered
     passwordMode*: bool ## dmenu free text shown as bullets; never render or log it
     dmenuAccepted*: bool
     dmenuOutput*: string

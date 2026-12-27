@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # NimLaunch example: Bluetooth power and paired devices.
 #
-# The first row switches the adapter on or off. While it is on, every paired
-# device is listed with its connection state; choosing one connects it, or
-# disconnects it when it is already connected.
+# Lists the paired devices with their connection state; choosing one connects it,
+# or disconnects it when it is already connected. The last row switches the
+# adapter off; while it is off, the only row switches it on.
 #
 # Dependencies: nimlaunch, bluetoothctl (BlueZ). Optional: notify-send.
 #
@@ -19,13 +19,22 @@ set -euo pipefail
 NIMLAUNCH_BIN="${NIMLAUNCH_BIN:-nimlaunch}"
 BLUETOOTHCTL_BIN="${BLUETOOTHCTL_BIN:-bluetoothctl}"
 
+# Stops with status $1 and a message. Started from NimLaunch there is no terminal
+# to read it in, so it is shown as a notification too.
+fail() {
+  printf 'nimlaunch_bluetooth: %s\n' "$2" >&2
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "NimLaunch" "$2" -i dialog-error || true
+  fi
+  exit "$1"
+}
+
 # Exits with an actionable message when a required command is unavailable.
 require_command() {
   local command_name="$1"
 
   if ! command -v "$command_name" >/dev/null 2>&1; then
-    printf 'nimlaunch_bluetooth: required command not found: %s\n' "$command_name" >&2
-    exit 127
+    fail 127 "required command not found: $command_name"
   fi
 }
 
@@ -80,7 +89,8 @@ power_label="Turn Bluetooth on"
 adapter_is_on && power_label="Turn Bluetooth off"
 
 declare -a device_macs=() device_names=() device_labels=()
-declare -A seen_labels=()
+# The power row counts as seen, so a device with that name gets its address added.
+declare -A seen_labels=(["$power_label"]=1)
 
 if adapter_is_on; then
   # Older BlueZ releases do not understand "devices Paired"; fall back to all.
@@ -98,10 +108,10 @@ if adapter_is_on; then
 fi
 
 selection="$({
-  item "$power_label" preferences-system-bluetooth
   for label in "${device_labels[@]}"; do
     item "$label" bluetooth
   done
+  item "$power_label" preferences-system-bluetooth
 } | "$NIMLAUNCH_BIN" --dmenu -p "Bluetooth:")" || cancelled $?
 [[ -n "$selection" ]] || exit 0
 
@@ -117,8 +127,7 @@ if [[ "$selection" == "$power_label" ]]; then
 fi
 
 index="$(index_of "$selection" "${device_labels[@]}")" || {
-  printf 'nimlaunch_bluetooth: no such device: %s\n' "$selection" >&2
-  exit 1
+  fail 1 "no such device: $selection"
 }
 
 mac="${device_macs[$index]}"
@@ -130,9 +139,12 @@ if device_is_connected "$mac"; then
     notify "Could not disconnect from $name"
     exit 1
   fi
-elif "$BLUETOOTHCTL_BIN" connect "$mac" >/dev/null; then
-  notify "Connected to $name"
 else
-  notify "Could not connect to $name"
-  exit 1
+  notify "Connecting to $name…" # this can take several seconds
+  if "$BLUETOOTHCTL_BIN" connect "$mac" >/dev/null; then
+    notify "Connected to $name"
+  else
+    notify "Could not connect to $name"
+    exit 1
+  fi
 fi

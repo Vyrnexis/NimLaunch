@@ -51,7 +51,8 @@ query_mode = "pass"
 
 # ── Prefix shortcuts (mode = "url" is the default) ──────────────────────────
 # `:g nim language` opens the search in your browser. {query} is percent-encoded
-# for URLs; without {query} the text is appended to `base`.
+# for URLs; without {query} the text is appended to `base`. A shortcut that
+# needs no text runs as soon as you pick it in the `:` list.
 
 [[shortcuts]]
 prefix = ":g"
@@ -302,6 +303,20 @@ run_mode = "spawn"
 group    = "scripts"
 label    = "Window Switcher"
 base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_windows.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+[[shortcuts]]
+group    = "scripts"
+label    = "SSH Hosts"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_ssh.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+[[shortcuts]]
+group    = "scripts"
+label    = "End a Program"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_processes.sh"
 mode     = "shell"
 run_mode = "spawn"
 

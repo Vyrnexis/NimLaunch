@@ -20,6 +20,7 @@ const
   ## secondary hits of that tier, whose in-tier adjustment is at most ±125.
   CommandPenalty = 130
   ActionSeparator = " · "
+  CommandSeparator = "  — "
   BuiltinDescriptions = {"t": "Themes", "s": "Search files",
       "c": "Config files", "r": "Run a command"}
 
@@ -68,6 +69,7 @@ proc addDesktopActionRows(rows: var seq[Action]; appIndex: int;
 type ParsedCommand* = object
   kind*: CmdKind
   rest*: string ## input after the command word, or the whole input for ckNone
+  bareWord*: string ## a known `:` command with no space after it yet, else ""
   shortcutIndex*: int = -1 ## index into ctx.shortcuts for ckShortcut
   group*: string ## group name for ckGroup
 
@@ -84,17 +86,23 @@ proc parseCommand*(inputText: string): ParsedCommand =
     else:
       rest = ""
     let norm = normalizePrefix(keyword)
+    let bareWord = if sep < 0: norm else: ""
     for (name, kind) in BuiltinCommands:
       if norm == name:
-        return ParsedCommand(kind: kind, rest: rest)
+        return ParsedCommand(kind: kind, rest: rest, bareWord: bareWord)
     for i, sc in ctx.shortcuts:
       if sc.prefix.len == 0:
         continue
       if norm == sc.prefix:
-        return ParsedCommand(kind: ckShortcut, rest: rest, shortcutIndex: i)
+        return ParsedCommand(kind: ckShortcut, rest: rest, bareWord: bareWord,
+            shortcutIndex: i)
     if ctx.groupQueryModes.hasKey(norm):
-      return ParsedCommand(kind: ckGroup, rest: rest, group: norm)
-    return ParsedCommand(kind: ckCommands, rest: norm)
+      return ParsedCommand(kind: ckGroup, rest: rest, bareWord: bareWord,
+          group: norm)
+    ## Text after an unknown word stays in the search: `:shut x` must not offer
+    ## `:shutdown`, which would run at once.
+    return ParsedCommand(kind: ckCommands,
+        rest: if rest.len > 0: norm & " " & rest else: norm)
 
   if inputText.startsWith("!"):
     return ParsedCommand(kind: ckRun, rest: inputText[1 .. ^1].strip())
@@ -123,6 +131,10 @@ proc shortcutLabel(sc: Shortcut; query: string): string =
     result.add ' '
   result.add query
 
+proc endsOpen(base: string): bool =
+  ## A trailing space or "=" means `base` expects text to be appended.
+  base.len > 0 and base[^1] in Whitespace + {'='}
+
 proc shortcutExec(sc: Shortcut; query: string): string =
   ## Build the execution string for a shortcut before mode-specific handling.
   ## Without a placeholder there is nothing to append for an empty query; a
@@ -134,7 +146,10 @@ proc shortcutExec(sc: Shortcut; query: string): string =
     ## "+" means a space only in form data, not in URL paths.
     result = substituteQuery(sc.base, encodeUrl(query, usePlus = false))
   of smShell:
-    result = substituteQuery(sc.base, quoteShell(query))
+    ## Text after a complete command is an argument; without the space it would
+    ## become part of the last word.
+    let glue = if "{query}" in sc.base or endsOpen(sc.base): "" else: " "
+    result = substituteQuery(sc.base & glue, quoteShell(query))
   of smFile:
     result = substituteQuery(sc.base, query)
 
@@ -266,6 +281,10 @@ proc buildShortcutActions*(rest: string; shortcutIdx: int): seq[Action] =
 proc groupQueryMode(name: string): GroupQueryMode =
   if ctx.groupQueryModes.hasKey(name): ctx.groupQueryModes[name] else: gqmFilter
 
+proc commandText(label: string): string =
+  ## A shortcut label without the ": " that leads into a typed query.
+  label.strip().strip(leading = false, chars = {':'}).strip()
+
 proc buildGroupActions*(groupName, rest: string): seq[Action] =
   ## Build grouped actions. Query mode controls pass-through vs filter.
   var entries: seq[Shortcut] = @[]
@@ -279,7 +298,13 @@ proc buildGroupActions*(groupName, rest: string): seq[Action] =
 
   if groupQueryMode(groupName) == gqmPass:
     if rest.len == 0:
-      return @[Action(kind: akPlaceholder, label: "Enter a query", exec: "")]
+      ## Show what the text will be used for; `exec` is the hint for Enter.
+      for sc in entries:
+        let text = commandText(sc.label)
+        result.add Action(kind: akPlaceholder,
+            label: (if text.len > 0: text else: sc.base) & " …",
+            exec: "Type some text first")
+      return
     for sc in entries:
       let label = shortcutLabel(sc, rest)
       let exec = shortcutExec(sc, rest)
@@ -327,46 +352,64 @@ proc reachable(index: int): bool =
     not isBuiltin(sc.prefix) and prefixIndex(sc.prefix) == index
 
 proc needsNoArgument(sc: Shortcut): bool =
-  ## A trailing space or "=" means `base` expects text to be appended.
-  sc.base.len > 0 and "{query}" notin sc.base and
-    sc.base[^1] notin Whitespace + {'='} and
+  sc.base.len > 0 and "{query}" notin sc.base and not endsOpen(sc.base) and
     (sc.group.len == 0 or groupQueryMode(sc.group) != gqmPass)
 
-proc commandText(label: string): string =
-  ## A shortcut label without the ": " that leads into a typed query.
-  label.strip().strip(leading = false, chars = {':'}).strip()
+type CommandEntry = object
+  name, description: string
+  shortcut: int = -1 ## index of a shortcut that runs without an argument
+
+proc commandEntries(): seq[CommandEntry] =
+  ## Everything that can follow `:`, in list order.
+  for (name, description) in BuiltinDescriptions:
+    result.add CommandEntry(name: name, description: description)
+  var groups = initOrderedTable[string, string]()
+  for i, sc in ctx.shortcuts:
+    if not reachable(i):
+      continue
+    let text = commandText(sc.label)
+    let description = if text.len > 0: text else: sc.base
+    if sc.group.len > 0:
+      groups.mgetOrPut(sc.group, "").addSep(", ")
+      groups[sc.group].add description
+    else:
+      result.add CommandEntry(name: sc.prefix, description: description,
+          shortcut: if needsNoArgument(sc): i else: -1)
+  for name, labels in groups:
+    result.add CommandEntry(name: name, description: labels)
+
+proc commandListRow(entry: CommandEntry; spans: seq[(int, int)]): Action =
+  ## A command that takes text is filled in when picked; the others run at once,
+  ## since filling them in would only ask for a second Enter.
+  let label = ":" & entry.name & CommandSeparator & entry.description
+  if entry.shortcut >= 0:
+    let sc = ctx.shortcuts[entry.shortcut]
+    shortcutAction(sc, label, shortcutExec(sc, ""), spans)
+  else:
+    Action(kind: akCommand, label: label, exec: ":" & entry.name, spans: spans)
+
+proc longerCommands*(word: string): seq[Action] =
+  ## Commands whose name goes on after `word`, such as `:gh` for "g".
+  for entry in commandEntries():
+    if entry.name.len > word.len and entry.name.startsWith(word):
+      result.add commandListRow(entry, @[(1, word.len)])
 
 proc buildCommandActions*(word: string): seq[Action] =
-  ## List the `:` commands whose name starts with `word` or whose description
-  ## contains it; an empty word lists them all.
-  var commands: seq[(string, string)] = @[]
-  for (name, description) in BuiltinDescriptions:
-    commands.add (name, description)
-  for i, sc in ctx.shortcuts:
-    if sc.group.len == 0 and reachable(i):
-      let text = commandText(sc.label)
-      commands.add (sc.prefix, if text.len > 0: text else: sc.base)
-  var groups = initOrderedTable[string, int]()
-  for i, sc in ctx.shortcuts:
-    if sc.group.len > 0 and reachable(i):
-      groups.mgetOrPut(sc.group, 0) += 1
-  for name, count in groups:
-    commands.add (name, $count & (if count == 1: " action" else: " actions"))
-
+  ## List the `:` commands whose name starts with `word`, then those whose
+  ## description contains it; an empty word lists them all.
   let wordLower = toLower(word)
-  for (name, description) in commands:
-    let head = ":" & name & "  — "
+  var described: seq[Action] = @[]
+  for entry in commandEntries():
     var spans: seq[(int, int)] = @[]
-    if wordLower.len > 0:
-      if name.startsWith(wordLower):
+    if entry.name.startsWith(wordLower):
+      if wordLower.len > 0:
         spans = @[(1, wordLower.len)]
-      elif fuzzyMatch(wordLower, description, "", spans, mtSubstring) != NoMatch:
-        for span in spans.mitems:
-          span[0] += head.len
-      else:
-        continue
-    result.add Action(kind: akCommand, label: head & description,
-        exec: ":" & name, spans: spans)
+      result.add commandListRow(entry, spans)
+    elif fuzzyMatch(wordLower, entry.description, "", spans, mtSubstring) != NoMatch:
+      for span in spans.mitems:
+        span[0] += 1 + entry.name.len + CommandSeparator.len
+      described.add commandListRow(entry, spans)
+  result.add described
   if result.len == 0:
     result.add Action(kind: akPlaceholder, label: "Unknown command", exec: "")
 
@@ -443,11 +486,6 @@ proc buildSearchActions*(rest: string): seq[Action] =
   if rest.len < 2:
     return @[Action(kind: akPlaceholder, label: "Type at least 2 characters",
         exec: "")]
-  let sinceEdit = gui.nowMs() - ctx.lastInputChangeMs
-  if sinceEdit < SearchDebounceMs:
-    return @[Action(kind: akPlaceholder, label: "Searching…", exec: "")]
-
-  gui.notifyStatus("Searching…", 1200)
   let restLower = toLower(rest)
 
   var hits: SearchHits
@@ -458,13 +496,17 @@ proc buildSearchActions*(rest: string): seq[Action] =
   elif getCachedSearchResults(rest, hits):
     discard
   else:
-    if pendingSearchQuery != rest:
+    ## Only starting the finder waits for a pause in typing; results at hand are
+    ## narrowed at once.
+    if gui.nowMs() - ctx.lastInputChangeMs >= SearchDebounceMs and
+        pendingSearchQuery != rest:
       let generation = requestFileSearch(rest)
       if generation > 0:
         pendingSearchQuery = rest
         pendingSearchGeneration = generation
     return @[Action(kind: akPlaceholder, label: "Searching…", exec: "")]
 
+  lastSearchBuildMs = gui.nowMs() # no debounced rebuild: it would reset the selection
   lastSearchQuery = rest
   lastSearchHits = hits
 
@@ -544,8 +586,11 @@ proc buildDmenuActions*(rest: string): seq[Action] =
   if ctx.passwordMode:
     return @[Action(kind: akPlaceholder, label: "Type, then press Enter")]
   let query = rest
-  if query.len == 0:
-    result = newSeqOfCap[Action](ctx.dmenuItems.len)
+  if query.len == 0 or ctx.dmenuInputMode:
+    result = newSeqOfCap[Action](ctx.dmenuItems.len + 1)
+    ## With --input the typed text is a row of its own and the others stay.
+    if query.len > 0:
+      result.add Action(kind: akDmenu, label: query, exec: query)
     for i, item in ctx.dmenuItems:
       result.add Action(kind: akDmenu, label: item.label, dmenuIndex: i,
           iconName: item.iconName)
@@ -644,7 +689,8 @@ proc actionWordSpans(words: seq[string]; app: DesktopApp;
 proc buildDefaultActions*(rest: string; defaultIndex: var int): seq[Action] =
   ## Default launcher view — MRU when empty, fuzzy search otherwise.
   defaultIndex = 0
-  if rest.len == 0:
+  let query = rest.strip()
+  if query.len == 0:
     ## The table maps identity -> index and is rebuilt per call: this branch
     ## only runs for an empty query, and ctx.allApps may be reassigned.
     var index = initTable[string, int](ctx.allApps.len * 2)
@@ -690,8 +736,8 @@ proc buildDefaultActions*(rest: string; defaultIndex: var int): seq[Action] =
     ## shortcut index.
     var top = initHeapQueue[tuple[score, app, action: int]]()
     let limit = max(DefaultAppSearchCap, ctx.config.maxVisibleItems * 8)
-    let queryLower = toLower(rest)
-    let longEnough = queryLower.strip().runeLen >= MinExtrasQuery
+    let queryLower = toLower(query)
+    let longEnough = queryLower.runeLen >= MinExtrasQuery
     let words = queryLower.splitWhitespace()
     let nowSec = epochTime().int64
     var spans: seq[(int, int)] = @[]

@@ -67,12 +67,24 @@ proc updateDisplayState(cmd: CmdKind; defaultIndex: int) =
     else:
       endThemePreviewSession(false)
 
+proc selectable*(index: int): bool =
+  ## False for a dmenu row marked `nonselectable`, such as a heading.
+  let a = ctx.actions[index]
+  a.kind != akDmenu or a.dmenuIndex notin 0..<ctx.dmenuItems.len or
+    not ctx.dmenuItems[a.dmenuIndex].nonselectable
+
+proc firstSelectable(): int =
+  for i in 0..<ctx.actions.len:
+    if selectable(i):
+      return i
+  -1
+
 # ── Build ctx.actions and display state ────────────────────────────────────────
 proc buildActions*() =
   ## Populate actions (with their highlight spans) from the current input.
   if ctx.dmenuMode:
     ctx.actions = buildDmenuActions(ctx.input.text)
-    updateDisplayState(ckNone, 0)
+    updateDisplayState(ckNone, max(firstSelectable(), 0))
     return
 
   let parsed = parseCommand(ctx.input.text)
@@ -104,6 +116,11 @@ proc buildActions*() =
     nextActions = buildDefaultActions(rest, defaultIndex)
   elif nextActions.len == 0:
     nextActions.add Action(kind: akPlaceholder, label: "No matches", exec: "")
+
+  ## `:g` is complete, but may also be the start of `:gh`. Lists of their own
+  ## (themes, config files, groups) are left alone.
+  if parsed.bareWord.len > 0 and nextActions.len == 1:
+    nextActions.add longerCommands(parsed.bareWord)
 
   ctx.actions = nextActions
   updateDisplayState(cmd, defaultIndex)
@@ -214,6 +231,9 @@ proc resolveDmenuOutput(a: Action): bool =
 proc performAction*(a: Action) =
   if a.kind == akDmenu and a.dmenuIndex in 0..<ctx.dmenuItems.len and
       ctx.dmenuItems[a.dmenuIndex].nonselectable:
+    return
+  if a.kind == akPlaceholder and a.exec.len > 0:
+    gui.notifyStatus(a.exec, 1600)
     return
   ## These only change the list, so they behave the same with --dry-run.
   if a.kind == akCancel:
@@ -330,11 +350,18 @@ proc moveSelectionBy*(step: int) =
   var newIndex = ctx.selectedIndex + step
   if newIndex < 0: newIndex = 0
   if newIndex > ctx.actions.len - 1: newIndex = ctx.actions.len - 1
-  if newIndex == ctx.selectedIndex: return
+  ## Headings are skipped; with none beyond them the selection stays.
+  let direction = if step < 0: -1 else: 1
+  while newIndex in 0..<ctx.actions.len and not selectable(newIndex):
+    newIndex += direction
+  if newIndex notin 0..<ctx.actions.len or newIndex == ctx.selectedIndex: return
   ctx.selectedIndex = newIndex
   let visibleRows = gui.visibleRowCount()
   if ctx.selectedIndex < ctx.viewOffset:
     ctx.viewOffset = ctx.selectedIndex
+    ## Show the headings above the first row too, as many as fit.
+    if ctx.selectedIndex == firstSelectable():
+      ctx.viewOffset = max(ctx.selectedIndex - visibleRows + 1, 0)
   elif ctx.selectedIndex >= ctx.viewOffset + visibleRows:
     ctx.viewOffset = ctx.selectedIndex - visibleRows + 1
     if ctx.viewOffset < 0: ctx.viewOffset = 0
@@ -342,15 +369,18 @@ proc moveSelectionBy*(step: int) =
 
 proc jumpToTop*() =
   if ctx.actions.len == 0: return
-  ctx.selectedIndex = 0
-  ctx.viewOffset = 0
+  ctx.selectedIndex = max(firstSelectable(), 0)
+  ctx.viewOffset = max(ctx.selectedIndex - gui.visibleRowCount() + 1, 0)
   refreshThemePreview()
 
 proc jumpToBottom*() =
   if ctx.actions.len == 0: return
-  ctx.selectedIndex = ctx.actions.len - 1
-  let start = ctx.actions.len - gui.visibleRowCount()
-  ctx.viewOffset = if start > 0: start else: 0
+  var last = ctx.actions.len - 1
+  while last > 0 and not selectable(last):
+    dec last
+  ctx.selectedIndex = last
+  ## Trailing headings must not push the selected row out of view.
+  ctx.viewOffset = clamp(ctx.actions.len - gui.visibleRowCount(), 0, last)
   refreshThemePreview()
 
 proc selectIndex*(index: int) =

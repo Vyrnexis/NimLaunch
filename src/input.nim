@@ -436,7 +436,7 @@ proc handleMouseButton*(ev: Event): bool =
   if not gui.ownsWindowID(ev.button.windowID) or ev.button.button != 1:
     return false
   let row = gui.rowAt(ev.button.x, ev.button.y)
-  if row < 0:
+  if row < 0 or not selectable(row):
     return false
   ## A double-click that opened a confirmation must not also hit "Yes".
   if row == ctx.selectedIndex or (ev.button.clicks >= 2 and not confirming()):
