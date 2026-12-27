@@ -169,11 +169,15 @@ suite "Configuration and Shortcuts tests":
         foundGoogle = true
         check sc.mode == smUrl
         check sc.base.contains("google.com")
-      elif sc.group == "svc" and sc.label.contains("systemctl status"):
+      elif sc.group == "svc" and sc.base.contains("systemctl status"):
         foundSvcStatus = true
         check sc.mode == smShell
     check foundGoogle
     check foundSvcStatus
+    check nameConflicts().len == 0
+    ## Every example script has a shortcut.
+    for script in walkFiles(examplePath.parentDir / "scripts" / "*.sh"):
+      check ctx.shortcuts.anyIt(script.extractFilename in it.base)
 
   test "parseCommand routing":
     let web = parseCommand(":g nim language")

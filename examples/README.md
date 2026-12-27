@@ -5,7 +5,7 @@ you like and edit it; everything here is meant to be read.
 
 | Path | What it is |
 |------|------------|
-| [`nimlaunch.toml`](nimlaunch.toml) | A commented showcase config: URL, shell, file and terminal shortcuts, filter and pass groups, `stay_open`, a custom-theme template, and an entry for every script below |
+| [`nimlaunch.toml`](nimlaunch.toml) | A fuller setup than the one NimLaunch creates on first run: a short command for every script below, web searches, menus and a group that takes text |
 | [`scripts/`](scripts) | Twelve self-contained dmenu scripts (table below) |
 | [`themes-extra.toml`](themes-extra.toml) | 64 more themes; copy the blocks you like into your config |
 
@@ -22,7 +22,7 @@ cp examples/scripts/*.sh ~/.config/nimlaunch/scripts/
 chmod +x ~/.config/nimlaunch/scripts/*.sh
 ```
 
-Then type `:scripts` in NimLaunch for the list, or `:sys`, `:media`, `:svc`.
+Then type `:` in NimLaunch for the list, or go straight to `:wifi`, `:cb` or `:win`.
 `nimlaunch --config examples/nimlaunch.toml --list-themes` checks that the file
 parses without opening the launcher.
 
