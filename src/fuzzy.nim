@@ -1,10 +1,10 @@
-## fuzzy.nim — tiered fuzzy matching with highlight spans, plus usage boosts.
+## fuzzy.nim — tiered fuzzy matching with highlight spans.
 ##
 ## Scores are `NoMatch` or `TierBase[tier] + adjustment`. Tier bases are
 ## `TierGap` (1500) apart and in-tier adjustments are clamped to ±`TierSpread`
-## (300), so tiers never overlap. `recentBoost` (≤ 200) plus `usageBoost`
-## (≤ 920) can reorder results inside a tier and only occasionally lift a hit
-## into the tier directly above it.
+## (300), so tiers never overlap. The boosts from `usage` (`recentBoost` ≤ 200
+## plus `usageBoost` ≤ 920) can reorder results inside a tier and only
+## occasionally lift a hit into the tier directly above it.
 ##
 ##   exact 10000 > prefix 8500 > word-boundary substring 7000 >
 ##   substring 5500 > acronym 4000 > subsequence 2500 > typo 1000
@@ -14,30 +14,7 @@
 ## fixed stack buffers (texts beyond `MaxTextRunes` runes are matched on their
 ## first `MaxTextRunes` runes; queries beyond `MaxQueryRunes` never match).
 
-import std/[tables, unicode]
-import ./state
-
-proc recentBoost*(key: string): int =
-  ## Small score bonus for recently used apps (first is strongest).
-  let idx = ctx.recentApps.find(key)
-  if idx >= 0: return max(0, 200 - idx * 40)
-  0
-
-proc usageBoost*(key: string; nowSec: int64): int =
-  ## Small persistent score layer based on launch frequency and recency.
-  let stats = ctx.appUsage.getOrDefault(key)
-  if stats.launchCount <= 0 and stats.lastLaunched <= 0:
-    return 0
-  let frequency = min(stats.launchCount, 20) * 30
-  let ageSeconds = max(0'i64, nowSec - stats.lastLaunched)
-  let recency =
-    if ageSeconds < 3_600: 320
-    elif ageSeconds < 86_400: 220
-    elif ageSeconds < 604_800: 120
-    elif ageSeconds < 2_592_000: 40
-    else: 0
-  frequency + recency
-
+import std/unicode
 
 # ── Matcher ─────────────────────────────────────────────────────────────
 

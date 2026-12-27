@@ -5,7 +5,7 @@ import sdl3
 import ./paths
 
 const
-  SearchDebounceMs* = 240 # debounce for s: while typing (unified)
+  SearchDebounceMs* = 240 # debounce for :s while typing (unified)
   SearchFdCap* = 800      # cap external search results from fd/locate
   SearchCacheMax* = 6     # keep a small cache of recent queries
 
@@ -14,7 +14,7 @@ static:
 
 var
   lastSearchBuildMs* = 0'i64            ## idle-loop guard to rebuild after debounce
-  lastSearchQuery* = ""                 ## cache key for s: queries
+  lastSearchQuery* = ""                 ## cache key for :s queries
   lastSearchResults*: seq[string] = @[] ## cached paths for narrowing queries
   searchCache*: OrderedTable[string, seq[string]] = initOrderedTable[string,
       seq[string]]()

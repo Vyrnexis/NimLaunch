@@ -113,9 +113,6 @@ proc iconWorker() {.thread.} =
     var evt = Event(`type`: EVENT_USER)
     discard pushEvent(evt)
 
-proc getIconCacheSize*(): int =
-  if st != nil: st.iconCache.len else: 0
-
 const
   WindowDebug* = defined(nimlaunchWindowDebug)
 
@@ -995,7 +992,7 @@ proc fitCaret(prompt, body: string; pos: int; cursor: string; avail: int): strin
 
 proc commandBarText*(avail: int): string =
   ## Vim command-bar text with the caret at the command cursor.
-  fitCaret("", ctx.vim.buffer, ctx.vim.cursor, ctx.config.cursor, avail)
+  fitCaret("", ctx.vim.line.text, ctx.vim.line.cursor, ctx.config.cursor, avail)
 
 proc drawText(x, y: int; text: string; spans: seq[(int, int)] = @[];
     selected = false; iconName = "") =
@@ -1079,7 +1076,7 @@ proc drawPromptAndInput(y: var int) =
   # Prompt + input line (hidden in Vim mode to mirror original)
   if not ctx.config.vimMode:
     let rowX = roundScaled(BasePromptInset, m.scale)
-    let promptLine = fitCaret(ctx.config.prompt, ctx.inputText, ctx.inputCursor, ctx.config.cursor,
+    let promptLine = fitCaret(ctx.config.prompt, ctx.input.text, ctx.input.cursor, ctx.config.cursor,
         rowTextAvail(rowX, rowX + m.rowTextInsetPx))
     drawText(rowX, y, promptLine)
     y += m.lineHeightPx + m.rowGapPx

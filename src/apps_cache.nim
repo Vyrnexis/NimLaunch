@@ -85,13 +85,8 @@ proc loadApplications*() =
              c.tryExecSignature == tryExecSignature(c.tryExecs):
             ctx.allApps = c.apps
             return
-      else:
-        if ctx.verboseMode:
-          stderr.writeLine "Cache invalid — rescanning …"
     except IOError, ValueError, OSError:
-        let e = getCurrentException()
-        if ctx.verboseMode:
-          stderr.writeLine "Cache miss — rescanning (" & $e.name & ": " & e.msg & ")"
+      discard # unreadable cache: rescan
 
   var claimedIds = initHashSet[string]()
   var apps: seq[DesktopApp] = @[]
@@ -130,5 +125,4 @@ proc loadApplications*() =
                                       apps: ctx.allApps))
   except IOError, OSError:
     let e = getCurrentException()
-    if ctx.verboseMode:
-      stderr.writeLine "Warning: cache not saved (" & $e.name & ": " & e.msg & ")"
+    stderr.writeLine "Warning: cache not saved (" & $e.name & ": " & e.msg & ")"

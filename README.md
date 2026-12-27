@@ -23,7 +23,7 @@ GPU-backed compositing; icons load through `SDL3_image`.
 - **Desktop actions:** apps that expose secondary launch actions list them.
 - **Prefix commands:** `:t` themes, `:c` config files, `:s` file search, `:r` / `!` run a command, plus your own shortcuts and groups.
 - **Toggle hotkey:** launching NimLaunch while it is already open closes the running instance.
-- **Themes:** 84 built-in themes with live preview (`:t`); add or override themes with `[[themes]]`. The chosen theme persists in the cache directory.
+- **Themes:** 84 built-in themes with live preview (`:t`); add or override themes with `[[themes]]`. The chosen theme persists in the state directory.
 - **Icons:** PNG/SVG icons follow your icon theme (`ICON_THEME`, gsettings, GTK `settings.ini`) and its `Inherits` chain, then hicolor, pixmaps and other installed themes. Decoding runs on a background worker.
 - **Fast startup:** parsed `.desktop` entries are cached and reused until the application directories, desktop session, locale/`PATH`, or `TryExec` programs change.
 - **Mouse:** wheel scrolls the selection, click selects and a second click runs.
@@ -178,7 +178,6 @@ and [Groups and Shortcuts](docs/groups-and-shortcuts.md) for custom prefixes.
 | `-p`, `--prompt TEXT` | Override the prompt (only valid with `--dmenu`) |
 | `--dry-run` | Print the selected raw action instead of running it; desktop-entry field codes are not expanded |
 | `--list-themes` | Print theme names and exit |
-| `--verbose` | Print uptime, app count and icon-cache size on exit |
 | `-v`, `--version` | Print the version and exit |
 | `-h`, `--help` | Print usage and exit |
 
@@ -197,7 +196,7 @@ and [Groups and Shortcuts](docs/groups-and-shortcuts.md) for custom prefixes.
 - **Config changes are ignored:** a TOML syntax error makes NimLaunch use
   built-in defaults for that session and print the error on stderr. Run it from
   a terminal to see it.
-- **Theme does not persist:** the cache directory
-  (`${XDG_CACHE_HOME:-~/.cache}/nimlaunch`) must be writable.
+- **Theme or recent apps do not persist:** the state directory
+  (`${XDG_STATE_HOME:-~/.local/state}/nimlaunch`) must be writable.
 - **Black padding or delayed repaint on Wayland (Niri):** build with
   `-d:nimlaunchWindowDebug` to log window events and redraw timing.

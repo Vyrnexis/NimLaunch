@@ -1,5 +1,5 @@
 import std/[unittest, options]
-import ../src/[utils, state]
+import ../src/[utils, state, line_edit]
 
 suite "Utils tests":
   test "parseHexRgb8 valid colors":
@@ -38,31 +38,34 @@ suite "Utils tests":
     check nextRunePos(text, 3) == 6
     check nextRunePos(text, text.len) == text.len
 
-  test "insertAt inserts at the cursor":
-    var text = "ac"
-    check insertAt(text, 1, "é") == 3
-    check text == "aéc"
-    check insertAt(text, 99, "!") == text.len
-    check text == "aéc!"
+  test "insert puts text at the cursor":
+    var edit = LineEdit(text: "ac", cursor: 1)
+    edit.insert("é")
+    check edit == LineEdit(text: "aéc", cursor: 3)
+    edit.cursor = 99
+    edit.insert("!")
+    check edit == LineEdit(text: "aéc!", cursor: 5)
 
   test "deleteBefore and deleteAfter remove whole runes":
-    var text = "aéb"
-    check deleteBefore(text, 3) == 1
-    check text == "ab"
-    check deleteBefore(text, 0) == 0
-    check text == "ab"
-    text = "é€"
-    deleteAfter(text, 0)
-    check text == "€"
-    deleteAfter(text, text.len)
-    check text == "€"
+    var edit = LineEdit(text: "aéb", cursor: 3)
+    check edit.deleteBefore()
+    check edit == LineEdit(text: "ab", cursor: 1)
+    edit.cursor = 0
+    check not edit.deleteBefore()
+    check edit.text == "ab"
+    edit = LineEdit(text: "é€")
+    check edit.deleteAfter()
+    check edit.text == "€"
+    edit.cursor = edit.text.len
+    check not edit.deleteAfter()
+    check edit.text == "€"
 
   test "deleteWordBefore skips trailing spaces then one word":
-    var text = "foo bar  baz"
-    check deleteWordBefore(text, text.len) == 9
-    check text == "foo bar  "
-    check deleteWordBefore(text, text.len) == 4
-    check text == "foo "
-    var mid = "one two"
-    check deleteWordBefore(mid, 4) == 0
-    check mid == "two"
+    var edit = LineEdit(text: "foo bar  baz", cursor: 12)
+    check edit.deleteWordBefore()
+    check edit == LineEdit(text: "foo bar  ", cursor: 9)
+    check edit.deleteWordBefore()
+    check edit == LineEdit(text: "foo ", cursor: 4)
+    var mid = LineEdit(text: "one two", cursor: 4)
+    check mid.deleteWordBefore()
+    check mid == LineEdit(text: "two", cursor: 0)

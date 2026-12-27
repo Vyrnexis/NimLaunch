@@ -10,10 +10,10 @@ Restart NimLaunch after editing.
 | Path | Purpose |
 | ---- | ------- |
 | `${XDG_CONFIG_HOME:-~/.config}/nimlaunch/nimlaunch.toml` | Your configuration |
+| `${XDG_STATE_HOME:-~/.local/state}/nimlaunch/usage.json` | Per-app launch counts and last launch times (also the recent apps) |
+| `${XDG_STATE_HOME:-~/.local/state}/nimlaunch/theme` | Last selected theme name |
 | `${XDG_CACHE_HOME:-~/.cache}/nimlaunch/apps.json` | Parsed `.desktop` entries |
-| `${XDG_CACHE_HOME:-~/.cache}/nimlaunch/recent.json` | Recently launched apps (up to 10) |
-| `${XDG_CACHE_HOME:-~/.cache}/nimlaunch/usage.json` | Per-app launch counts |
-| `${XDG_CACHE_HOME:-~/.cache}/nimlaunch/theme` | Last selected theme name |
+| `${XDG_CACHE_HOME:-~/.cache}/nimlaunch/font` | Font file that `fc-match` found for `fontname` |
 | `${XDG_CACHE_HOME:-~/.cache}/nimlaunch/nimlaunch.lock` | Single-instance lock (holds the PID) |
 
 The app cache is reused until the `.desktop` directories, the locale/`PATH`
@@ -21,6 +21,11 @@ environment, or a `TryExec` program change; it is then rebuilt automatically.
 Deleting the cache files is always safe. Desktop entries come from
 `XDG_DATA_HOME` and `XDG_DATA_DIRS` (with their standard defaults) plus the
 Flatpak export directories.
+
+Older releases kept `usage.json` and `theme` in the cache directory. They are
+read from there until the new files exist, and are left in place. Run NimLaunch
+once, launching an app and picking a theme, before you delete them. The old
+`recent.json` is no longer used.
 
 ## Error handling
 

@@ -1,4 +1,4 @@
-## paths.nim — shared helpers for config/cache and application search paths.
+## paths.nim — shared helpers for config/cache/state and application search paths.
 
 import std/[os, strutils, sets]
 
@@ -8,6 +8,7 @@ const
   DefaultXdgDataHome = ".local/share"
   DefaultXdgConfigHome = ".config"
   DefaultXdgCacheHome = ".cache"
+  DefaultXdgStateHome = ".local/state"
 
 proc getXdgHome(envVar, defaultSuffix: string): string =
   let fromEnv = getEnv(envVar)
@@ -27,6 +28,10 @@ proc userCacheHome*(): string =
   ## Return XDG cache home (respects $XDG_CACHE_HOME).
   getXdgHome("XDG_CACHE_HOME", DefaultXdgCacheHome)
 
+proc userStateHome*(): string =
+  ## Return XDG state home (respects $XDG_STATE_HOME).
+  getXdgHome("XDG_STATE_HOME", DefaultXdgStateHome)
+
 proc configDir*(): string =
   ## Return the base config directory for NimLaunch (~/.config/nimlaunch).
   userConfigHome() / AppName
@@ -34,6 +39,18 @@ proc configDir*(): string =
 proc cacheDir*(): string =
   ## Return the base cache directory for NimLaunch (~/.cache/nimlaunch).
   userCacheHome() / AppName
+
+proc stateDir*(): string =
+  ## Return the directory for usage history and the chosen theme
+  ## (~/.local/state/nimlaunch).
+  userStateHome() / AppName
+
+proc stateReadPath*(name: string): string =
+  ## Path to read a state file from: stateDir(), or the cache directory, where
+  ## older releases kept it, while there is no new file yet.
+  result = stateDir() / name
+  if not fileExists(result):
+    result = cacheDir() / name
 
 proc applicationDirs*(): seq[string] =
   ## Return the list of application directories to scan.

@@ -1,6 +1,6 @@
 ## settings.nim — config and theme loading for NimLaunch.
 
-import std/[os, strutils, math, options, tables, syncio, algorithm]
+import std/[os, strutils, math, options, tables, syncio, algorithm, sequtils]
 import parsetoml as toml
 import ./[state as st, gui, utils, paths, themes]
 
@@ -53,10 +53,9 @@ proc applyThemeAndColors*(cfg: var Config; name: string; doNotify = true;
 
 ## Persist the selected theme separately from user-authored configuration.
 proc saveLastTheme*(): bool =
-  let path = cacheDir() / "theme"
+  let path = stateDir() / "theme"
   try:
-    createDir(path.parentDir)
-    writeFile(path, ctx.config.themeName & "\n")
+    writeFileAtomic(path, ctx.config.themeName & "\n")
     true
   except IOError, OSError:
     let e = getCurrentException()
@@ -159,7 +158,7 @@ proc ensureGroupDefaults() =
     if not ctx.groupQueryModes.hasKey(sc.group):
       ctx.groupQueryModes[sc.group] = gqmFilter
 
-const BuiltinKeywords = ["s", "c", "t", "r"]
+const BuiltinKeywords = BuiltinCommands.mapIt(it[0])
 
 proc nameConflicts*(): seq[string] =
   ## Describe groups and shortcut prefixes that a built-in command or a
@@ -297,7 +296,7 @@ proc initLauncherConfig*() =
 
   ## Active theme: the name saved by `:t` (case-insensitive), else the first theme.
   var lastName = ""
-  let savedThemePath = cacheDir() / "theme"
+  let savedThemePath = stateReadPath("theme")
   if fileExists(savedThemePath):
     try:
       let savedName = readFile(savedThemePath).strip()

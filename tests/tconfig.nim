@@ -1,6 +1,6 @@
 import std/[unittest, os, strutils, tables, sets, sequtils]
 import parsetoml as toml
-import ../src/[state, settings, app_core, paths, themes]
+import ../src/[state, settings, actions, paths, themes]
 
 const LegacyThemeBlocks = """
 [[themes]]
@@ -136,7 +136,12 @@ proc loadConfigText(toml: string; savedTheme = "") =
   let hadCacheHome = existsEnv("XDG_CACHE_HOME")
   let oldCacheHome = getEnv("XDG_CACHE_HOME")
   putEnv("XDG_CACHE_HOME", cacheHome)
+  let hadStateHome = existsEnv("XDG_STATE_HOME")
+  let oldStateHome = getEnv("XDG_STATE_HOME")
+  putEnv("XDG_STATE_HOME", cacheHome / "state")
   defer:
+    if hadStateHome: putEnv("XDG_STATE_HOME", oldStateHome)
+    else: delEnv("XDG_STATE_HOME")
     if hadCacheHome: putEnv("XDG_CACHE_HOME", oldCacheHome)
     else: delEnv("XDG_CACHE_HOME")
     if fileExists(cfgPath): removeFile(cfgPath)
@@ -171,28 +176,24 @@ suite "Configuration and Shortcuts tests":
     check foundSvcStatus
 
   test "parseCommand routing":
-    let (cmdG, restG, idxG, _) = parseCommand(":g nim language")
-    check cmdG == ckShortcut
-    check restG == "nim language"
-    check idxG >= 0
-    check ctx.shortcuts[idxG].prefix == "g"
+    let web = parseCommand(":g nim language")
+    check web.kind == ckShortcut
+    check web.rest == "nim language"
+    check web.shortcutIndex >= 0
+    check ctx.shortcuts[web.shortcutIndex].prefix == "g"
 
-    let (cmdSvc, restSvc, _, groupSvc) = parseCommand(":svc ssh")
-    check cmdSvc == ckGroup
-    check groupSvc == "svc"
-    check restSvc == "ssh"
+    let svc = parseCommand(":svc ssh")
+    check svc.kind == ckGroup
+    check svc.group == "svc"
+    check svc.rest == "ssh"
 
-    let (cmdSearch, restSearch, _, _) = parseCommand(":s myfile.nim")
-    check cmdSearch == ckSearch
-    check restSearch == "myfile.nim"
-
-    let (cmdRun, restRun, _, _) = parseCommand("!ls -la")
-    check cmdRun == ckRun
-    check restRun == "ls -la"
-
-    let (cmdNone, restNone, _, _) = parseCommand("firefox")
-    check cmdNone == ckNone
-    check restNone == "firefox"
+    check parseCommand(":s myfile.nim") ==
+        ParsedCommand(kind: ckSearch, rest: "myfile.nim")
+    for run in ["!ls -la", "! ls -la ", ":r ls -la"]:
+      check parseCommand(run) == ParsedCommand(kind: ckRun, rest: "ls -la")
+    check parseCommand("!") == ParsedCommand(kind: ckRun)
+    check parseCommand("firefox") ==
+        ParsedCommand(kind: ckNone, rest: "firefox")
 
   test "group query modes":
     check ctx.groupQueryModes.hasKey("sys")
@@ -290,11 +291,16 @@ bgColorHex = "#222222"
     let cfgPath = root / "other.toml"
     let hadCacheHome = existsEnv("XDG_CACHE_HOME")
     let oldCacheHome = getEnv("XDG_CACHE_HOME")
+    let hadStateHome = existsEnv("XDG_STATE_HOME")
+    let oldStateHome = getEnv("XDG_STATE_HOME")
     defer:
       if hadCacheHome: putEnv("XDG_CACHE_HOME", oldCacheHome)
       else: delEnv("XDG_CACHE_HOME")
+      if hadStateHome: putEnv("XDG_STATE_HOME", oldStateHome)
+      else: delEnv("XDG_STATE_HOME")
       removeDir(root)
     putEnv("XDG_CACHE_HOME", root)
+    putEnv("XDG_STATE_HOME", root / "state")
     createDir(root / "nimlaunch")
     writeFile(root / "nimlaunch" / "theme", "Mine\n")
     writeFile(cfgPath, "")
@@ -302,6 +308,36 @@ bgColorHex = "#222222"
     initLauncherConfig()
     check ctx.config.themeName == ctx.themeList[0].name
     check readFile(root / "nimlaunch" / "theme") == "Mine\n"
+    check not fileExists(root / "state" / "nimlaunch" / "theme")
+
+  test "the theme file in the state dir wins over the old cached one":
+    let root = getTempDir() / "nimlaunch-test-theme-state"
+    let cfgPath = root / "config.toml"
+    let hadCacheHome = existsEnv("XDG_CACHE_HOME")
+    let oldCacheHome = getEnv("XDG_CACHE_HOME")
+    let hadStateHome = existsEnv("XDG_STATE_HOME")
+    let oldStateHome = getEnv("XDG_STATE_HOME")
+    defer:
+      if hadCacheHome: putEnv("XDG_CACHE_HOME", oldCacheHome)
+      else: delEnv("XDG_CACHE_HOME")
+      if hadStateHome: putEnv("XDG_STATE_HOME", oldStateHome)
+      else: delEnv("XDG_STATE_HOME")
+      removeDir(root)
+    removeDir(root)
+    putEnv("XDG_CACHE_HOME", root / "cache")
+    putEnv("XDG_STATE_HOME", root / "state")
+    createDir(cacheDir())
+    writeFile(cacheDir() / "theme", BuiltinThemes[1].name & "\n")
+    writeFile(cfgPath, "")
+    ctx.configOverridePath = cfgPath
+    initLauncherConfig()
+    check ctx.config.themeName == BuiltinThemes[1].name
+    ctx.config.themeName = BuiltinThemes[2].name
+    check saveLastTheme()
+    check readFile(cacheDir() / "theme") == BuiltinThemes[1].name & "\n"
+    initLauncherConfig()
+    check ctx.config.themeName == BuiltinThemes[2].name
+    check toSeq(walkDir(stateDir(), relative = true)).mapIt(it.path) == @["theme"]
 
   test "shortcut base keeps a trailing space only":
     loadConfigText("""

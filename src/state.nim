@@ -1,6 +1,7 @@
 ## state.nim — core data definitions and runtime state
 
 import std/tables
+import ./line_edit
 # ── Data structures ─────────────────────────────────────────────────────
 type
   DmenuItem* = object
@@ -113,6 +114,16 @@ type
     akTheme,    # `:t` Theme selector
     akPlaceholder
 
+  ## Recognised input prefixes.
+  CmdKind* = enum
+    ckNone,     # no special prefix
+    ckTheme,    # `:t` theme picker
+    ckConfig,   # `:c` file under ~/.config
+    ckSearch,   # `:s` file search
+    ckGroup,    # user-defined group prefix
+    ckShortcut, # custom shortcuts (e.g. :g, :wiki)
+    ckRun       # `:r` or `!` shell command
+
   ## A single selectable entry in the launcher.
   Action* = object
     kind*: ActionKind
@@ -129,8 +140,7 @@ type
 
   VimCommandState* = object
     prefix*: string
-    buffer*: string
-    cursor*: int ## byte offset into `buffer`, on a rune boundary
+    line*: LineEdit ## the bar's editable text after `prefix`
     lastSearch*: string
     pendingG*: bool
     active*: bool
@@ -152,8 +162,7 @@ type
   AppContext* = object
     config*: Config
     allApps*: seq[DesktopApp]
-    inputText*: string
-    inputCursor*: int ## byte offset into inputText, on a UTF-8 boundary
+    input*: LineEdit ## the search box
     lastInputChangeMs*: int64
     selectedIndex*: int
     viewOffset*: int
@@ -173,12 +182,10 @@ type
     dmenuItems*: seq[DmenuItem]
     dmenuIndexMode*: bool ## print the input line index instead of its text
     dmenuAccepted*: bool
-    dmenuDryRunAccepted*: bool
     dmenuOutput*: string
     dmenuPrompt*: string
     listThemesMode*: bool
     dryRunMode*: bool
-    verboseMode*: bool
     configOverridePath*: string
     actions*: seq[Action]
 
@@ -192,6 +199,8 @@ const
     "gnome-terminal", "konsole", "xfce4-terminal", "xterm"
   ]
   maxRecent* = 10
+  ## Built-in `:` commands; groups and shortcuts cannot reuse these names.
+  BuiltinCommands* = {"s": ckSearch, "c": ckConfig, "t": ckTheme, "r": ckRun}
 
 import ./default_config
 export default_config

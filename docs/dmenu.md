@@ -23,7 +23,7 @@ nimlaunch --dmenu [-p PROMPT] [--index] [-i] [--dry-run] [-c CONFIG]
 | `-c`, `--config PATH` | Use another config file (theme, font, width, icons) |
 | `--index` | Print the 0-based index of the chosen input line instead of its text |
 | `-i` | Accepted for dmenu/rofi compatibility; matching is always case-insensitive |
-| `--dry-run` | Accepted for consistency; the selection is printed once, as usual |
+| `--dry-run` | Accepted for consistency; has no effect in dmenu mode |
 
 Dmenu mode uses your normal configuration, so it follows your theme, font and
 window settings. It skips the launcher's single-instance toggle: a dmenu run
@@ -132,9 +132,8 @@ sort the list the way you want it to appear.
 ## `--dry-run`
 
 `--dry-run` is the launcher's "print instead of execute" switch. In dmenu mode
-there is nothing to execute, so it makes no difference: the selection is
-printed once and the exit status is the same. It is safe to leave in test
-invocations.
+there is nothing to execute, so it makes no difference: the output and the exit
+status are the same. It is safe to leave in test invocations.
 
 ## Writing your own script
 

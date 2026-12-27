@@ -21,11 +21,11 @@ requires "nim >= 2.0"
 const
   EntryPoint = "src/nimlaunch.nim"
   OutBin = "-o:./bin/nimlaunch"
-  NativeReleaseFlags = "-d:release -d:danger --opt:speed --passC:'-march=native -mtune=native'"
-  NativeGenericFlags = "-d:release -d:danger --opt:speed --passC:'-march=x86-64 -mtune=generic'"
+  NativeReleaseFlags = "-d:release --opt:speed --passC:'-march=native -mtune=native'"
+  NativeGenericFlags = "-d:release --opt:speed --passC:'-march=x86-64 -mtune=generic'"
   NativeDebugFlags = "-d:debug --mm:orc --threads:on --debuginfo --lineTrace:on --stackTrace:on --opt:none"
-  ZigReleaseBaseFlags = "-d:release -d:danger --opt:speed --cc:clang --passC:'-target x86_64-linux-gnu -mcpu=native' --passL:'-target x86_64-linux-gnu'"
-  ZigGenericBaseFlags = "-d:release -d:danger --opt:speed --cc:clang --passC:'-target x86_64-linux-gnu -mcpu=x86_64' --passL:'-target x86_64-linux-gnu'"
+  ZigReleaseBaseFlags = "-d:release --opt:speed --cc:clang --passC:'-target x86_64-linux-gnu -mcpu=native' --passL:'-target x86_64-linux-gnu'"
+  ZigGenericBaseFlags = "-d:release --opt:speed --cc:clang --passC:'-target x86_64-linux-gnu -mcpu=x86_64' --passL:'-target x86_64-linux-gnu'"
   ZigDebugBaseFlags = "-d:debug --mm:orc --threads:on --debuginfo --lineTrace:on --stackTrace:on --opt:none --cc:clang"
 
 # Run a Nim build with the supplied compiler flags.

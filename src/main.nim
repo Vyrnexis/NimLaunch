@@ -1,6 +1,7 @@
 import std/[os, strutils, syncio]
 import sdl3
-import ./[state, app_core, gui, utils, settings, search, input, apps_cache]
+import ./[state, app_core, actions, single_instance, gui, settings, search, input,
+           apps_cache, usage]
 
 proc nimbleVersion(): string {.compileTime.} =
   ## Read `version = "x.y.z"` from NimLaunch.nimble at compile time.
@@ -26,7 +27,6 @@ Options:
   -i                  Accepted for dmenu/rofi compatibility (no effect)
       --dry-run       Print the selected raw action without executing it
       --list-themes   Print configured theme names and exit
-      --verbose       Print runtime metrics on shutdown
   -v, --version       Print the version and exit
   -h, --help          Show this help text and exit"""
 
@@ -45,8 +45,6 @@ proc configureStartupMode() =
       ctx.listThemesMode = true
     elif arg == "--dry-run":
       ctx.dryRunMode = true
-    elif arg == "--verbose":
-      ctx.verboseMode = true
     elif arg == "--dmenu":
       ctx.dmenuMode = true
     elif arg == "--index":
@@ -78,13 +76,13 @@ proc configureStartupMode() =
 proc loadDmenuInput() =
   ctx.dmenuItems = parseDmenuInput(stdin.readAll())
 
-## True while an s: query is waiting for its debounce delay to elapse.
+## True while a :s query is waiting for its debounce delay to elapse.
 proc searchBuildPending(): bool =
-  let (cmd, rest, _, _) = parseCommand(ctx.inputText)
-  cmd == ckSearch and rest.len >= 2 and lastSearchBuildMs < ctx.lastInputChangeMs
+  let parsed = parseCommand(ctx.input.text)
+  parsed.kind == ckSearch and parsed.rest.len >= 2 and lastSearchBuildMs < ctx.lastInputChangeMs
 
 proc processSearchDebounce(): bool =
-  ## Debounce wake-up: if we're in s: search, rebuild after idle.
+  ## Debounce wake-up: if we're in :s search, rebuild after idle.
   let now = gui.nowMs()
   if searchBuildPending() and now - ctx.lastInputChangeMs >= SearchDebounceMs:
     lastSearchBuildMs = now
@@ -100,7 +98,6 @@ proc nextWaitTimeoutMs(): int32 =
   int32(clamp(deadline - gui.nowMs(), 1'i64, MaxWaitMs))
 
 proc main*() =
-  let startupTimeMs = gui.nowMs()
   configureStartupMode()
 
   if not ctx.dmenuMode and not ctx.listThemesMode and not ensureSingleInstance():
@@ -120,7 +117,6 @@ proc main*() =
     loadDmenuInput()
   else:
     loadApplications()
-    loadRecent()
     loadUsage()
   buildActions()
 
@@ -192,17 +188,9 @@ proc main*() =
 
   stopSearchWorker()
 
-  if ctx.verboseMode:
-    let uptimeMs = gui.nowMs() - startupTimeMs
-    stderr.writeLine "NimLaunch shutting down."
-    stderr.writeLine "  Uptime: " & $uptimeMs & " ms"
-    stderr.writeLine "  Apps parsed: " & $ctx.allApps.len
-    stderr.writeLine "  Icons cached: " & $getIconCacheSize()
-
   gui.shutdownGui()
   if ctx.dmenuMode:
     if ctx.dmenuAccepted:
-      if not ctx.dmenuDryRunAccepted:
-        stdout.write(ctx.dmenuOutput & "\n")
+      stdout.write(ctx.dmenuOutput & "\n")
       quit 0
     quit 1
