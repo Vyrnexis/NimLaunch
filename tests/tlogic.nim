@@ -1219,6 +1219,9 @@ block picking_a_command_without_argument_runs_it:
   doAssert search(":w") == @["Search Wikipedia: ", ":wifi  — Wi-Fi"]
   doAssert ctx.selectedIndex == 0
   doAssert search(":w ") == @["Search Wikipedia: "]
+  ## Text after an unfinished name must not run the command it begins.
+  doAssert search(":wif x") == @["Unknown command"]
+  doAssert search(":wif ") == @[":wifi  — Wi-Fi"]
   ctx.dryRunMode = false
   resetSearchState()
   discard search("")
@@ -1268,6 +1271,16 @@ block dmenu_headings_are_skipped:
   doAssert ctx.selectedIndex == 3
   jumpToTop()
   doAssert ctx.selectedIndex == 1
+  ## More headings than fit on screen: the selected row stays visible.
+  let headings = repeat("H" & Heading, 60)
+  ctx.dmenuItems = parseDmenuInput(headings & "a\nb\n" & headings)
+  discard search("")
+  proc selectedIsVisible(): bool =
+    ctx.selectedIndex - ctx.viewOffset in 0..<visibleRowCount()
+  jumpToBottom()
+  doAssert ctx.selectedIndex == 61 and selectedIsVisible()
+  jumpToTop()
+  doAssert ctx.selectedIndex == 60 and selectedIsVisible()
   ctx.dmenuItems = @[]
   ctx.dmenuMode = false
   resetSearchState()

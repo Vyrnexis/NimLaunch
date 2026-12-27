@@ -194,7 +194,7 @@ suite "Configuration and Shortcuts tests":
     check parseCommand("!") == ParsedCommand(kind: ckRun)
     check parseCommand(":") == ParsedCommand(kind: ckCommands)
     check parseCommand(":Nope x") ==
-        ParsedCommand(kind: ckCommands, rest: "nope")
+        ParsedCommand(kind: ckCommands, rest: "nope x")
     check parseCommand("firefox") ==
         ParsedCommand(kind: ckNone, rest: "firefox")
 

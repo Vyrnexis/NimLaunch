@@ -359,9 +359,9 @@ proc moveSelectionBy*(step: int) =
   let visibleRows = gui.visibleRowCount()
   if ctx.selectedIndex < ctx.viewOffset:
     ctx.viewOffset = ctx.selectedIndex
-    ## Keep the headings above the first row reachable.
+    ## Show the headings above the first row too, as many as fit.
     if ctx.selectedIndex == firstSelectable():
-      ctx.viewOffset = 0
+      ctx.viewOffset = max(ctx.selectedIndex - visibleRows + 1, 0)
   elif ctx.selectedIndex >= ctx.viewOffset + visibleRows:
     ctx.viewOffset = ctx.selectedIndex - visibleRows + 1
     if ctx.viewOffset < 0: ctx.viewOffset = 0
@@ -370,7 +370,7 @@ proc moveSelectionBy*(step: int) =
 proc jumpToTop*() =
   if ctx.actions.len == 0: return
   ctx.selectedIndex = max(firstSelectable(), 0)
-  ctx.viewOffset = 0
+  ctx.viewOffset = max(ctx.selectedIndex - gui.visibleRowCount() + 1, 0)
   refreshThemePreview()
 
 proc jumpToBottom*() =
@@ -379,8 +379,8 @@ proc jumpToBottom*() =
   while last > 0 and not selectable(last):
     dec last
   ctx.selectedIndex = last
-  let start = ctx.actions.len - gui.visibleRowCount()
-  ctx.viewOffset = if start > 0: start else: 0
+  ## Trailing headings must not push the selected row out of view.
+  ctx.viewOffset = clamp(ctx.actions.len - gui.visibleRowCount(), 0, last)
   refreshThemePreview()
 
 proc selectIndex*(index: int) =

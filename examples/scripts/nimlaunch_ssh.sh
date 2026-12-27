@@ -122,6 +122,7 @@ fi
 
 # Typed text is split like on a command line, so "server -p 2222" works; "--"
 # is not possible then, so a leading dash is refused.
-[[ "$host" != -* ]] || fail 2 "not a host: $host"
 read -ra destination <<<"$host"
+((${#destination[@]} > 0)) || exit 0
+[[ "${destination[0]}" != -* ]] || fail 2 "not a host: $host"
 open_terminal "$SSH_BIN" "${destination[@]}"

@@ -79,20 +79,24 @@ require_command "$NIMLAUNCH_BIN"
 require_command "$PS_BIN"
 require_command awk
 
-declare -a pids=() names=() labels=()
-while IFS=$'\t' read -r pid memory name; do
+declare -a pids=() names=() labels=() identities=()
+while IFS=$'\t' read -r pid memory name identity; do
   pids+=("$pid")
   names+=("$name")
+  identities+=("$identity")
   labels+=("$name — $memory MB ($pid)")
 done < <(
   # Skips this script and everything it started, and entries without memory.
-  "$PS_BIN" -u "$(id -u)" -o pid=,ppid=,rss=,comm= | sort -k3,3nr |
+  # lstart is five words; the name after it may contain spaces.
+  LC_ALL=C "$PS_BIN" -u "$(id -u)" -o pid=,ppid=,rss=,lstart=,comm= | sort -k3,3nr |
     awk -v self="$$" '
       $1 == self || $2 == self || $3 == 0 { next }
       {
         pid = $1; memory = $3 / 1024
         sub(/^ *[0-9]+ +[0-9]+ +[0-9]+ /, "")
-        printf "%s\t%.0f\t%s\n", pid, memory, $0
+        identity = $0
+        sub(/^([^ ]+ +){5}/, "")
+        printf "%s\t%.0f\t%s\t%s\n", pid, memory, $0, identity
       }'
 )
 ((${#pids[@]} > 0)) || fail 1 "no processes found"
@@ -107,7 +111,7 @@ selection="$(
 index="$(index_of "$selection" "${labels[@]}")" || fail 1 "no such process: $selection"
 pid="${pids[$index]}"
 name="${names[$index]}"
-before="$(identity "$pid")"
+before="${identities[$index]}" # from the list, not from after the choice
 
 answer="$({
   item "Cancel" dialog-cancel

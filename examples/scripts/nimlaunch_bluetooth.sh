@@ -89,7 +89,8 @@ power_label="Turn Bluetooth on"
 adapter_is_on && power_label="Turn Bluetooth off"
 
 declare -a device_macs=() device_names=() device_labels=()
-declare -A seen_labels=()
+# The power row counts as seen, so a device with that name gets its address added.
+declare -A seen_labels=(["$power_label"]=1)
 
 if adapter_is_on; then
   # Older BlueZ releases do not understand "devices Paired"; fall back to all.

@@ -99,7 +99,10 @@ proc parseCommand*(inputText: string): ParsedCommand =
     if ctx.groupQueryModes.hasKey(norm):
       return ParsedCommand(kind: ckGroup, rest: rest, bareWord: bareWord,
           group: norm)
-    return ParsedCommand(kind: ckCommands, rest: norm)
+    ## Text after an unknown word stays in the search: `:shut x` must not offer
+    ## `:shutdown`, which would run at once.
+    return ParsedCommand(kind: ckCommands,
+        rest: if rest.len > 0: norm & " " & rest else: norm)
 
   if inputText.startsWith("!"):
     return ParsedCommand(kind: ckRun, rest: inputText[1 .. ^1].strip())
