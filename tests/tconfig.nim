@@ -243,6 +243,11 @@ suite "Configuration and Shortcuts tests":
     loadConfigText(defaultToml)
     check ctx.shortcuts.filterIt(it.confirm).mapIt(it.label) ==
         @["Shutdown", "Reboot", "Logout"]
+    check nameConflicts().len == 0
+    ## Every example in the file is loaded, and only `web` passes text on.
+    check ctx.shortcuts.len == defaultToml.count("\n[[shortcuts]]")
+    for name, mode in ctx.groupQueryModes:
+      check (mode == gqmPass) == (name == "web")
     check ctx.themeList.len == BuiltinThemes.len
     check ctx.config.themeName == "Default"
 

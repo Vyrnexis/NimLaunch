@@ -1,6 +1,10 @@
 # Configuration
 
 NimLaunch reads `~/.config/nimlaunch/nimlaunch.toml` and creates it on first run.
+The new file is a working tour: web searches, a command, menus for power, volume
+and folders, and a search that offers several sites. Type `:config` to open it. An
+existing file is never changed; to get the new one, rename yours and start
+NimLaunch.
 Every setting is optional. Changes apply the next time NimLaunch opens.
 
 ```toml
