@@ -1,118 +1,186 @@
 # NimLaunch example configuration
 #
-# Install:   mkdir -p ~/.config/nimlaunch && cp examples/nimlaunch.toml ~/.config/nimlaunch/
-# Scripts:   mkdir -p ~/.config/nimlaunch/scripts && cp examples/scripts/*.sh ~/.config/nimlaunch/scripts/
+# A fuller setup than the file NimLaunch creates on first run, built around the
+# scripts in this folder. Copy both, then keep what you like:
 #
-# Every key is optional; anything you delete falls back to its default.
-# Colours are "#RRGGBB". Restart NimLaunch after editing.
-# Reference: docs/configuration.md, docs/groups-and-shortcuts.md, docs/dmenu.md.
+#   mkdir -p ~/.config/nimlaunch/scripts
+#   cp --backup=simple examples/nimlaunch.toml ~/.config/nimlaunch/
+#   cp examples/scripts/*.sh ~/.config/nimlaunch/scripts/
+#
+#   Scripts                              Menus and searches
+#   :wifi   Wi-Fi networks               :sys        lock, suspend, reboot...
+#   :bt     Bluetooth devices            :ss         screenshots without a menu
+#   :au     audio output                 :vol        volume steps
+#   :cb     clipboard history            :dir        folders
+#   :calc   calculator                   :svc sshd   inspect a systemd service
+#   :win    switch window                :g :w :gh :aur   web searches
+#   :kill   end a program                :n milk     add a line to your notes
+#   :ssh    SSH hosts                    :config     edit this file
+#   :shot   screenshot menu
+#   :steam  Steam games
+#   :power  power menu
+#   :tour   a tour of script menus
+#
+# Changes apply the next time NimLaunch opens. Guides: docs/configuration.md,
+# docs/groups-and-shortcuts.md and docs/dmenu.md.
 
-# ── Window ──────────────────────────────────────────────────────────────────
+# ── Look and feel ───────────────────────────────────────────────────────────
+# Only what differs from the defaults needs to be here. The file NimLaunch creates
+# lists every setting.
 
 [window]
-width = 560                    # pixels
-line_height = 22               # minimum row height in pixels (12 - 200)
-show_clock = true              # false hides the clock
-opacity = 1.0                  # 0.1 - 1.0; some compositors ignore it
-max_visible_items = 8          # rows shown before the list scrolls
-center = true                  # false: use position_x / position_y instead
-vertical_align = "one-third"   # when centred: "top", "center" or "one-third"
-display = 0                    # monitor index when centred
-app_id = ""                    # Wayland app_id / X11 class, for compositor rules
-video_driver = ""              # "" (automatic), "x11" or "wayland"
-layer_shell = false            # Wayland: true lets NimLaunch place itself (not on GNOME)
+width = 600
+max_visible_items = 12
 
 [font]
-fontname = "Noto Sans:size=15" # fontconfig-style "Family:size=N"
-
-[input]
-prompt = "> "
-cursor = "_"
-vim_mode = false               # true: Esc / hjkl navigation
+fontname = "Noto Sans:size=15"
 
 [terminal]
-program = "kitty"              # used by :r, ! and terminal-mode shortcuts
+program = ""                   # e.g. "kitty"; empty finds an installed one
 
-[border]
-width = 2                      # 0 removes the border
-
-[icons]
-enabled = true
-
-# ── Groups ──────────────────────────────────────────────────────────────────
-# A group used by a shortcut below is created automatically in "filter" mode:
-# `:sys re` narrows the group to entries matching "re". A [[groups]] block is
-# only needed for "pass" mode, where the text after the group is handed to the
-# chosen shortcut as {query} instead of filtering the list.
-
-[[groups]]
-name = "svc"
-query_mode = "pass"
-
-# ── Prefix shortcuts (mode = "url" is the default) ──────────────────────────
-# `:g nim language` opens the search in your browser. {query} is percent-encoded
-# for URLs; without {query} the text is appended to `base`. A shortcut that
-# needs no text runs as soon as you pick it in the `:` list.
+# ── Scripts ─────────────────────────────────────────────────────────────────
+# Each one opens its own menu with `nimlaunch --dmenu`; examples/README.md lists
+# what it needs. They have no {query}, so picking one in the `:` list runs it at
+# once, and labels work in the normal search too: try `wi-fi`.
 
 [[shortcuts]]
-prefix = ":g"
+prefix   = "wifi"
+label    = "Wi-Fi networks"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_wifi.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+[[shortcuts]]
+prefix   = "bt"
+label    = "Bluetooth devices"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_bluetooth.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+[[shortcuts]]
+prefix   = "au"
+label    = "Audio output"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_audio.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+[[shortcuts]]
+prefix   = "cb"
+label    = "Clipboard history"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_clipboard.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+# Typed text is added at the end: `:calc 2*(3+4)` opens with the answer.
+[[shortcuts]]
+prefix   = "calc"
+label    = "Calculator"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_calculator.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+[[shortcuts]]
+prefix   = "win"
+label    = "Switch window"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_windows.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+# Asks before it ends anything.
+[[shortcuts]]
+prefix   = "kill"
+label    = "End a program"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_processes.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+# `:ssh` lists the hosts in ~/.ssh/config; `:ssh me@server` connects at once.
+[[shortcuts]]
+prefix   = "ssh"
+label    = "SSH hosts"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_ssh.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+[[shortcuts]]
+prefix   = "shot"
+label    = "Screenshot"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_screenshot.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+[[shortcuts]]
+prefix   = "steam"
+label    = "Steam games"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_steam.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+# Asks in its own menu, so it needs no `confirm` here.
+[[shortcuts]]
+prefix   = "power"
+label    = "Power menu"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_power.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+[[shortcuts]]
+prefix   = "tour"
+label    = "Tour of script menus"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_showcase.sh"
+mode     = "shell"
+run_mode = "spawn"
+
+# ── Web searches ────────────────────────────────────────────────────────────
+# {query} is encoded for the address: `:g nim language`.
+
+[[shortcuts]]
+prefix = "g"
 label  = "Search Google: "
 base   = "https://www.google.com/search?q={query}"
 
 [[shortcuts]]
-prefix = ":w"
+prefix = "w"
 label  = "Search Wikipedia: "
 base   = "https://en.wikipedia.org/wiki/Special:Search?search={query}"
 
 [[shortcuts]]
-prefix = ":aur"
-label  = "Search the AUR: "
-base   = "https://aur.archlinux.org/packages?K={query}"
-
-[[shortcuts]]
-prefix = ":gh"
+prefix = "gh"
 label  = "Search GitHub: "
 base   = "https://github.com/search?q={query}&type=repositories"
 
-# ── Shell shortcuts ─────────────────────────────────────────────────────────
-# {query} is shell-quoted for you: never wrap it in quotes yourself.
-
-# run_mode = "spawn" runs in the background, no terminal window.
-# `:n buy milk` appends a line to ~/quick-notes.txt.
 [[shortcuts]]
-prefix   = ":n"
+prefix = "aur"
+label  = "Search the AUR: "
+base   = "https://aur.archlinux.org/packages?K={query}"
+
+# ── Commands and files ──────────────────────────────────────────────────────
+# {query} is quoted for the shell: never put quotes around it yourself.
+
+# `:n buy milk` adds a line to ~/quick-notes.txt, with no window.
+[[shortcuts]]
+prefix   = "n"
 label    = "Quick note: "
 base     = "echo {query} >> ~/quick-notes.txt"
 mode     = "shell"
 run_mode = "spawn"
 
-# The default run_mode = "terminal" opens the command in [terminal] program.
-# `:ssh myserver` connects in a new terminal.
+# Without run_mode, a command opens in your terminal: `:man ls`.
 [[shortcuts]]
-prefix = ":ssh"
-label  = "SSH to: "
-base   = "ssh {query}"
+prefix = "man"
+label  = "Manual page: "
+base   = "man {query}"
 mode   = "shell"
 
-# The script takes the expression as arguments: `:calc 2*(3+4)`.
 [[shortcuts]]
-prefix   = ":calc"
-label    = "Calculate: "
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_calculator.sh {query}"
-mode     = "shell"
-run_mode = "spawn"
-
-# ── File shortcuts ──────────────────────────────────────────────────────────
-# mode = "file" opens a path with the default handler. `:dl report.pdf`
-[[shortcuts]]
-prefix = ":dl"
-label  = "Open from Downloads: "
-base   = "~/Downloads/{query}"
+prefix = "config"
+label  = "NimLaunch settings"
+base   = "~/.config/nimlaunch/nimlaunch.toml"
 mode   = "file"
 
-# ── Group: sys (filter) ─────────────────────────────────────────────────────
-# Type `:sys`, then a few letters, or just search "reboot". `confirm = true`
-# asks "Cancel / Yes" first. The power menu script asks in its own menu.
+# ── Menus ───────────────────────────────────────────────────────────────────
+# Shortcuts with the same `group` form a menu: `:sys` opens it, `:sys re` narrows
+# it to Reboot. `confirm = true` asks "Cancel / Yes" first.
 
 [[shortcuts]]
 group    = "sys"
@@ -152,82 +220,18 @@ mode     = "shell"
 run_mode = "spawn"
 confirm  = true
 
-[[shortcuts]]
-group    = "sys"
-label    = "Power Menu"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_power.sh"
-mode     = "shell"
-run_mode = "spawn"
-
-# ── Group: media (filter, stay_open) ────────────────────────────────────────
-# stay_open = true keeps NimLaunch open after the action, so you can press
-# Enter again and again to step the volume.
-
-[[shortcuts]]
-group     = "media"
-label     = "Volume up"
-base      = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
-mode      = "shell"
-run_mode  = "spawn"
-stay_open = true
-
-[[shortcuts]]
-group     = "media"
-label     = "Volume down"
-base      = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
-mode      = "shell"
-run_mode  = "spawn"
-stay_open = true
-
-[[shortcuts]]
-group    = "media"
-label    = "Mute toggle"
-base     = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
-mode     = "shell"
-run_mode = "spawn"
-
-# ── Group: svc (pass) ───────────────────────────────────────────────────────
-# `:svc sshd` lists these actions with "sshd" filled in; pick one to run it.
-
-[[shortcuts]]
-group = "svc"
-label = "systemctl status: "
-base  = "systemctl status {query}"
-mode  = "shell"
-
-[[shortcuts]]
-group = "svc"
-label = "journalctl this boot: "
-base  = "journalctl -u {query} -b"
-mode  = "shell"
-
-[[shortcuts]]
-group = "svc"
-label = "systemctl cat: "
-base  = "systemctl cat {query}"
-mode  = "shell"
-
-# ── Group: proj (filter, file mode) ─────────────────────────────────────────
-
-[[shortcuts]]
-group = "proj"
-label = "NimLaunch"
-base  = "~/Projects/NimLaunch"
-mode  = "file"
-
-[[shortcuts]]
-group = "proj"
-label = "Dotfiles"
-base  = "~/.config"
-mode  = "file"
-
-# ── Group: ss (screenshots, filter) ─────────────────────────────────────────
-# The script's menu is below under "scripts"; these skip the menu.
-
+# The screenshot script again, with arguments that skip its menu.
 [[shortcuts]]
 group    = "ss"
 label    = "Area to clipboard"
 base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_screenshot.sh area clipboard"
+mode     = "shell"
+run_mode = "spawn"
+
+[[shortcuts]]
+group    = "ss"
+label    = "Area to file"
+base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_screenshot.sh area file"
 mode     = "shell"
 run_mode = "spawn"
 
@@ -238,97 +242,84 @@ base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_screenshot.sh full file"
 mode     = "shell"
 run_mode = "spawn"
 
-# ── Group: scripts (dmenu integrations) ─────────────────────────────────────
-# Each script opens its own NimLaunch menu through `nimlaunch --dmenu`.
-# Copy them first (see the top of this file); each one lists its dependencies.
-# Type `:scripts` for the whole list. See docs/dmenu.md and examples/README.md.
+# stay_open keeps NimLaunch open, so Enter can be pressed again and again.
+[[shortcuts]]
+group     = "vol"
+label     = "Volume up"
+base      = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
+mode      = "shell"
+run_mode  = "spawn"
+stay_open = true
 
 [[shortcuts]]
-group    = "scripts"
-label    = "dmenu Showcase"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_showcase.sh"
+group     = "vol"
+label     = "Volume down"
+base      = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+mode      = "shell"
+run_mode  = "spawn"
+stay_open = true
+
+[[shortcuts]]
+group    = "vol"
+label    = "Mute or unmute"
+base     = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
 mode     = "shell"
 run_mode = "spawn"
 
+# Add your own projects here.
 [[shortcuts]]
-group    = "scripts"
-label    = "Audio Output"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_audio.sh"
-mode     = "shell"
-run_mode = "spawn"
+group = "dir"
+label = "Downloads"
+base  = "~/Downloads"
+mode  = "file"
 
 [[shortcuts]]
-group    = "scripts"
-label    = "Bluetooth"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_bluetooth.sh"
-mode     = "shell"
-run_mode = "spawn"
+group = "dir"
+label = "Documents"
+base  = "~/Documents"
+mode  = "file"
 
 [[shortcuts]]
-group    = "scripts"
-label    = "Calculator"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_calculator.sh"
-mode     = "shell"
-run_mode = "spawn"
+group = "dir"
+label = "Config folder"
+base  = "~/.config"
+mode  = "file"
+
+# ── A menu that takes text ──────────────────────────────────────────────────
+# With query_mode = "pass", the text goes to the shortcuts as {query}: `:svc sshd`
+# offers these for sshd. Only such groups need a [[groups]] block.
+
+[[groups]]
+name       = "svc"
+query_mode = "pass"
 
 [[shortcuts]]
-group    = "scripts"
-label    = "Clipboard History"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_clipboard.sh"
-mode     = "shell"
-run_mode = "spawn"
+group = "svc"
+label = "Status: "
+base  = "systemctl status {query}"
+mode  = "shell"
 
 [[shortcuts]]
-group    = "scripts"
-label    = "Screenshot"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_screenshot.sh"
-mode     = "shell"
-run_mode = "spawn"
+group = "svc"
+label = "Log since boot: "
+base  = "journalctl -u {query} -b"
+mode  = "shell"
 
 [[shortcuts]]
-group    = "scripts"
-label    = "Steam Games"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_steam.sh"
-mode     = "shell"
-run_mode = "spawn"
-
-[[shortcuts]]
-group    = "scripts"
-label    = "Wi-Fi"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_wifi.sh"
-mode     = "shell"
-run_mode = "spawn"
-
-[[shortcuts]]
-group    = "scripts"
-label    = "Window Switcher"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_windows.sh"
-mode     = "shell"
-run_mode = "spawn"
-
-[[shortcuts]]
-group    = "scripts"
-label    = "SSH Hosts"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_ssh.sh"
-mode     = "shell"
-run_mode = "spawn"
-
-[[shortcuts]]
-group    = "scripts"
-label    = "End a Program"
-base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_processes.sh"
-mode     = "shell"
-run_mode = "spawn"
+group = "svc"
+label = "Unit file: "
+base  = "systemctl cat {query}"
+mode  = "shell"
 
 # ── Themes ──────────────────────────────────────────────────────────────────
-# 20 themes are built in: browse them with `:t` or `nimlaunch --list-themes`.
-# A [[themes]] block adds a theme, or replaces a built-in one of the same name.
+# 20 themes are built in: browse them with `:t`. More are in themes-extra.toml.
+# Remove the # signs to add your own.
 #
 # [[themes]]
 # name                = "My Theme"
 # bgColorHex          = "#111111"   # window background
-# fgColorHex          = "#f0f0f0"   # normal text
-# highlightBgColorHex = "#2a2a2a"   # selected row background
-# highlightFgColorHex = "#ffffff"   # selected row text
+# fgColorHex          = "#f0f0f0"   # text
+# highlightBgColorHex = "#2a2a2a"   # selected row
+# highlightFgColorHex = "#ffffff"   # text in the selected row
 # borderColorHex      = "#555555"
-# matchFgColorHex     = "#ff8c42"   # matched characters (optional)
+# matchFgColorHex     = "#ff8c42"   # matched letters
