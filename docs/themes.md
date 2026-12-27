@@ -53,7 +53,9 @@ Then:
 
 The theme you accept with `:t` is stored in
 `${XDG_CACHE_HOME:-~/.cache}/nimlaunch/theme`, never in your configuration
-file, so a config kept in git or on a read-only path stays untouched. Without
+file, so a config kept in git or on a read-only path stays untouched. Only
+accepting a theme writes it: starting with a config that lacks the saved theme
+(for example another `--config`) leaves it as it was. Without
 that file, or when it names a theme that no longer exists, NimLaunch uses the
 first theme, `Default`. Delete the file to go back to `Default`.
 

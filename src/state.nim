@@ -9,6 +9,7 @@ type
     iconName*: string
     meta*, metaLower*: string ## extra search text, never displayed
     nonselectable*: bool
+    lineIndex*: int ## 0-based position among all stdin lines, blank ones included
 
   Rgb* = object
     r*, g*, b*: uint8
@@ -55,6 +56,8 @@ type
     positionY*: int = 500
     verticalAlign*: string = "one-third" ## "top" | "center" | "one-third"
     displayIndex*: int = 0   ## display index for centered positioning
+    appId*: string           ## Wayland app_id / X11 class; empty = SDL's default
+    videoDriver*: string     ## "" (SDL chooses) | "x11" | "wayland"
 
     # Colours as hex strings (resolved to SDL colours later) -------------
     bgColorHex*, fgColorHex*: string
@@ -161,7 +164,7 @@ type
     shortcuts*: seq[Shortcut]
     groupQueryModes*: Table[string, GroupQueryMode]
     configFilesLoaded*: bool
-    configFilesCache*: seq[DesktopApp]
+    configFilesCache*: seq[string] ## paths relative to the XDG config home
     vim*: VimCommandState
     themePreviewActive*: bool
     themePreviewBaseTheme*: string

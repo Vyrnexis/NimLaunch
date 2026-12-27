@@ -68,14 +68,16 @@ printf 'Firefox\0icon\x1ffirefox\x1fmeta\x1fweb browser\nSection\0nonselectable\
 Unknown keys are ignored.
 
 Use `printf`, not `echo -e`, and never put a NUL in the label itself. Keep
-labels to a single line: a newline would start a new row.
+labels to a single line: a newline would start a new row. Lines end at `\n` or
+`\r\n`. Blank lines are not shown, but they keep their place in `--index`
+numbering.
 
 ## Output and exit codes
 
 | Result | stdout | Exit status |
 |--------|--------|-------------|
 | Row chosen with `Enter` | The label, once, followed by a newline (icon data is not printed) | `0` |
-| Row chosen with `--index` | Its 0-based position among the input lines, and a newline | `0` |
+| Row chosen with `--index` | Its 0-based position among all input lines (blank ones count), and a newline | `0` |
 | Free text accepted (see below) | The typed text and a newline | `0` |
 | Free text accepted with `--index` | nothing (typed text has no input line) | `1` |
 | `Esc`, or the window loses focus | nothing | `1` |

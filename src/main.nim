@@ -76,14 +76,7 @@ proc configureStartupMode() =
 
 # Read non-empty dmenu entries and their Rofi row options.
 proc loadDmenuInput() =
-  let raw = stdin.readAll()
-  ctx.dmenuItems.setLen(0)
-  for line in raw.splitLines():
-    var item = line
-    if item.len > 0 and item[^1] == '\r':
-      item.setLen(item.len - 1)
-    if item.len > 0:
-      ctx.dmenuItems.add parseDmenuLine(item)
+  ctx.dmenuItems = parseDmenuInput(stdin.readAll())
 
 ## True while an s: query is waiting for its debounce delay to elapse.
 proc searchBuildPending(): bool =

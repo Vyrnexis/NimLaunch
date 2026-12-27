@@ -52,6 +52,8 @@ Out-of-range numbers are clamped silently.
 | `position_y` | int | `500` | | Only when `center = false` |
 | `vertical_align` | string | `"one-third"` | `"top"`, `"center"`, `"one-third"` | Only when `center = true` |
 | `display` | int | `0` | ≥ 0 | Monitor index (0 = primary); negative becomes 0 |
+| `app_id` | string | `""` | | Wayland `app_id` / X11 window class, for compositor or window-manager rules; empty uses SDL's default |
+| `video_driver` | string | `""` | `""`, `"x11"`, `"wayland"` | Force a display backend; empty lets SDL choose. Other values warn and are ignored |
 
 Row and window height follow the font and icon size automatically. Wayland
 compositors may ignore `position_x` / `position_y`; see
@@ -158,8 +160,29 @@ position_x = 15
 position_y = 45  # Adjust based on your panel height and screen resolution
 ```
 
-**Wayland Users:** By design, Wayland compositors forbid standard applications from dictating their absolute window positions. If your compositor ignores the coordinates and continues to center the window, you can force NimLaunch to run through XWayland (which allows absolute positioning) by prefixing the launch command:
+**Wayland Users:** By design, Wayland compositors forbid standard applications from dictating their absolute window positions. If your compositor ignores the coordinates and continues to center the window, you have two options.
 
-```bash
-SDL_VIDEODRIVER=x11 nimlaunch --config ~/.config/nimlaunch/startmenu.toml
+Run the menu through XWayland, which allows absolute positioning:
+
+```toml
+[window]
+video_driver = "x11"
 ```
+
+Or stay on Wayland, give the menu its own app ID and let the compositor place it:
+
+```toml
+[window]
+app_id = "nimlaunch-menu"
+```
+
+For example, in Sway:
+
+```
+for_window [app_id="^nimlaunch-menu$"] floating enable, border none, move absolute position 8 46
+```
+
+Prefer these keys to the `SDL_VIDEO_DRIVER` and `SDL_APP_ID` environment
+variables: every app you launch from the menu would inherit the variables, while
+the keys affect NimLaunch only. A variable already set in the environment takes
+priority over the key.

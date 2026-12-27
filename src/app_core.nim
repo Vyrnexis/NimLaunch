@@ -253,9 +253,14 @@ proc shortcutLabel(sc: Shortcut; query: string): string =
 
 proc shortcutExec(sc: Shortcut; query: string): string =
   ## Build the execution string for a shortcut before mode-specific handling.
+  ## Without a placeholder there is nothing to append for an empty query; a
+  ## quoted empty string would even break bases ending in `done` or `)`.
+  if query.len == 0 and "{query}" notin sc.base:
+    return sc.base
   case sc.mode
   of smUrl:
-    result = substituteQuery(sc.base, encodeUrl(query))
+    ## "+" means a space only in form data, not in URL paths.
+    result = substituteQuery(sc.base, encodeUrl(query, usePlus = false))
   of smShell:
     result = substituteQuery(sc.base, quoteShell(query))
   of smFile:
@@ -331,12 +336,8 @@ proc loadConfigFiles() =
   let base = userConfigHome()
   try:
     for path in walkDirDepth(base, maxDepth = 2, yieldFilter = {pcFile}):
-      let fn = path.extractFilename
-      if fn.len == 0: continue
-      ctx.configFilesCache.add DesktopApp(
-        name: fn,
-        exec: path
-      )
+      ctx.configFilesCache.add path.relativePath(base)
+    ctx.configFilesCache.sort()
     ctx.configFilesLoaded = true
   except CatchableError as e:
     ctx.configFilesLoaded = false
@@ -347,18 +348,37 @@ proc buildConfigActions(rest: string): seq[Action] =
   if not ctx.configFilesLoaded:
     loadConfigFiles()
   let ql = toLower(rest)
-  var order: seq[int] = @[]
+  let base = userConfigHome()
+  proc row(rel: string; spans: seq[(int, int)]): Action =
+    Action(kind: akConfig, label: rel, exec: base / rel, iconName: "",
+        spans: spans)
   if ql.len == 0:
-    for i in 0 ..< ctx.configFilesCache.len:
-      order.add i
+    for rel in ctx.configFilesCache:
+      result.add row(rel, @[])
   else:
     ## Large list: skip the loosest tiers (subsequence, typo) to limit noise.
-    order = rankByLabel(ctx.configFilesCache.len, ql, mtAcronym,
-        ctx.configFilesCache[idx].name)
-  for i in order:
-    let entry = ctx.configFilesCache[i]
-    result.add Action(kind: akConfig, label: entry.name, exec: entry.exec,
-        iconName: "", spans: labelSpans(ql, entry.name))
+    ## The filename is scored on its own too, so that a hit in it is not
+    ## ranked by the length of the directories in front of it.
+    var scored: seq[(int, int)] = @[]
+    var nameWon = newSeq[bool](ctx.configFilesCache.len)
+    for i, rel in ctx.configFilesCache:
+      let pathScore = fuzzyScore(ql, rel, "", mtAcronym)
+      let nameScore = fuzzyScore(ql, rel.extractFilename, "", mtAcronym)
+      nameWon[i] = nameScore >= pathScore
+      let score = max(pathScore, nameScore)
+      if score != NoMatch:
+        scored.add (score, i)
+    scored.sort(byScoreThenIndex)
+    for (_, i) in scored:
+      let rel = ctx.configFilesCache[i]
+      var spans: seq[(int, int)]
+      if nameWon[i]:
+        let name = rel.extractFilename
+        for (start, length) in labelSpans(ql, name):
+          spans.add (start + rel.len - name.len, length)
+      else:
+        spans = labelSpans(ql, rel)
+      result.add row(rel, spans)
   if result.len == 0:
     result.add Action(kind: akPlaceholder, label: "No matches", exec: "")
 
@@ -462,8 +482,11 @@ proc buildSearchActions(rest: string): seq[Action] =
   if not fileSearchAvailable():
     return @[Action(kind: akPlaceholder, label: "File search needs fd or locate",
         exec: "")]
+  if rest.len < 2:
+    return @[Action(kind: akPlaceholder, label: "Type at least 2 characters",
+        exec: "")]
   let sinceEdit = gui.nowMs() - ctx.lastInputChangeMs
-  if rest.len < 2 or sinceEdit < SearchDebounceMs:
+  if sinceEdit < SearchDebounceMs:
     return @[Action(kind: akPlaceholder, label: "Searching…", exec: "")]
 
   gui.notifyStatus("Searching…", 1200)
@@ -557,6 +580,20 @@ proc secondaryScore(best: int): int =
   SecondaryBase + (ord(tier) - ord(mtSubstring)) * SecondaryTierStep +
     (best - TierBase[tier]) div 2
 
+proc parseDmenuInput*(raw: string): seq[DmenuItem] =
+  ## Rows of dmenu stdin. Lines end at "\n" or "\r\n" (a lone CR is data).
+  ## Blank lines are dropped but still counted in `lineIndex`.
+  var index = 0
+  for line in raw.split('\n'):
+    var text = line
+    if text.endsWith('\r'):
+      text.setLen(text.len - 1)
+    if text.len > 0:
+      var item = parseDmenuLine(text)
+      item.lineIndex = index
+      result.add item
+    inc index
+
 proc buildDmenuActions(rest: string): seq[Action] =
   ## Dmenu mode — filter stdin-provided lines; rows resolve their text via
   ## `dmenuIndex` when accepted.
@@ -572,9 +609,9 @@ proc buildDmenuActions(rest: string): seq[Action] =
     let queryLower = toLower(query)
     for i, item in ctx.dmenuItems:
       var s = fuzzyScore(queryLower, item.label, item.labelLower)
-      if s == NoMatch and item.meta.len > 0:
-        s = secondaryScore(fuzzyScore(queryLower, item.meta, item.metaLower,
-            mtSubstring))
+      if item.meta.len > 0 and matchTier(s) < mtSubstring:
+        s = max(s, secondaryScore(fuzzyScore(queryLower, item.meta,
+            item.metaLower, mtSubstring)))
       if s != NoMatch:
         push(top, (s, i))
         if top.len > limit:
@@ -586,8 +623,14 @@ proc buildDmenuActions(rest: string): seq[Action] =
     ranked.sort(byScoreThenIndex)
     for item in ranked:
       let dItem = ctx.dmenuItems[item[1]]
+      ## Secondary and label score ranges are disjoint: a different score
+      ## means `meta` won, and then the label gets no highlights.
+      let spans =
+        if fuzzyScore(queryLower, dItem.label, dItem.labelLower) == item[0]:
+          labelSpans(queryLower, dItem.label)
+        else: @[]
       result.add Action(kind: akDmenu, label: dItem.label, dmenuIndex: item[1],
-          iconName: dItem.iconName, spans: labelSpans(queryLower, dItem.label))
+          iconName: dItem.iconName, spans: spans)
 
   if result.len == 0:
     result.add Action(kind: akPlaceholder, label: "No matches", exec: "")
@@ -596,15 +639,18 @@ proc scoreApp(app: DesktopApp; queryLower: string;
     spans: var seq[(int, int)]): int =
   ## Name matches carry highlight spans. Generic-name and keyword hits (no
   ## spans) only count at substring tier or better and rank in the secondary
-  ## band, ordered by their own tier.
+  ## band, ordered by their own tier. They beat a weaker (fuzzy) Name match.
   result = fuzzyMatch(queryLower, app.name, app.nameLower, spans)
-  if result == NoMatch:
+  if matchTier(result) < mtSubstring:
     var best = fuzzyScore(queryLower, app.genericName, app.genericLower,
         mtSubstring)
     for i, keyword in app.keywords:
       let lower = if i < app.keywordsLower.len: app.keywordsLower[i] else: ""
       best = max(best, fuzzyScore(queryLower, keyword, lower, mtSubstring))
-    result = secondaryScore(best)
+    let secondary = secondaryScore(best)
+    if secondary > result:
+      result = secondary
+      spans.setLen(0)
 
 proc buildDefaultActions(rest: string; defaultIndex: var int): seq[Action] =
   ## Default launcher view — MRU when empty, fuzzy search otherwise.
@@ -757,8 +803,8 @@ proc resolveDmenuOutput(a: Action): bool =
   ## Record what dmenu mode prints for `a`. Typed text has no input line, so
   ## it cannot be reported in --index mode and counts as not accepted.
   if a.dmenuIndex in 0..<ctx.dmenuItems.len:
-    ctx.dmenuOutput =
-      if ctx.dmenuIndexMode: $a.dmenuIndex else: ctx.dmenuItems[a.dmenuIndex].label
+    let item = ctx.dmenuItems[a.dmenuIndex]
+    ctx.dmenuOutput = if ctx.dmenuIndexMode: $item.lineIndex else: item.label
   elif ctx.dmenuIndexMode:
     return false
   else:
@@ -771,6 +817,8 @@ proc performAction*(a: Action) =
       ctx.dmenuItems[a.dmenuIndex].nonselectable:
     return
   if ctx.dryRunMode:
+    if a.kind == akPlaceholder:
+      return
     if a.kind == akDmenu:
       if resolveDmenuOutput(a):
         ctx.dmenuDryRunAccepted = true

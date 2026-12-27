@@ -140,10 +140,7 @@ block desktop_action_rows_share_the_app_spans:
 block config_and_group_filters_use_the_matcher:
   resetSearchState()
   ctx.configFilesLoaded = true
-  ctx.configFilesCache = @[
-    DesktopApp(name: "init.lua", exec: "/c/init.lua"),
-    DesktopApp(name: "my-kitty.conf", exec: "/c/my-kitty.conf"),
-    DesktopApp(name: "kitty.conf", exec: "/c/kitty.conf")]
+  ctx.configFilesCache = @["init.lua", "my-kitty.conf", "kitty.conf"]
   ctx.inputText = ":c kit"
   buildActions()
   doAssert rowNames() == @["kitty.conf", "my-kitty.conf"]
@@ -623,8 +620,7 @@ block dmenu_nonselectable_and_index_output:
   ctx.config = Config(maxVisibleItems: 10, lineHeight: 22)
   ctx.dryRunMode = false
   ctx.dmenuMode = true
-  ctx.dmenuItems = @[parseDmenuLine("Header\0nonselectable\x1ftrue"),
-      parseDmenuLine("Row")]
+  ctx.dmenuItems = parseDmenuInput("Header\0nonselectable\x1ftrue\n\nRow\n")
   ctx.inputText = ""
   buildActions()
   doAssert ctx.actions.len == 2 and ctx.actions[1].dmenuIndex == 1
@@ -638,7 +634,7 @@ block dmenu_nonselectable_and_index_output:
   ctx.dmenuIndexMode = true
   ctx.dmenuAccepted = false
   performAction(ctx.actions[1])
-  doAssert ctx.dmenuOutput == "1"
+  doAssert ctx.dmenuOutput == "2" # the blank line still counts
   # Typed text has no input line.
   ctx.dmenuAccepted = false
   performAction(Action(kind: akDmenu, exec: "typed"))
@@ -736,3 +732,194 @@ block row_hit_testing_maps_clicks_to_actions:
   ctx.viewOffset = 1
   doAssert rowAt(10.0, firstY) == 1
   ctx.viewOffset = 0
+
+block config_files_match_relative_paths:
+  resetSearchState()
+  let root = getTempDir() / "nimlaunch-config-files"
+  let oldConfigHome = getEnv("XDG_CONFIG_HOME")
+  defer:
+    putEnv("XDG_CONFIG_HOME", oldConfigHome)
+    removeDir(root)
+    ctx.configFilesLoaded = false
+    ctx.configFilesCache = @[]
+    ctx.inputText = ""
+  removeDir(root)
+  for rel in ["sway/config", "foo/kitty.conf", "kitty/theme.conf", "a.txt"]:
+    createDir(parentDir(root / rel))
+    writeFile(root / rel, "")
+  putEnv("XDG_CONFIG_HOME", root)
+  ctx.configFilesLoaded = false
+  ctx.inputText = ":c"
+  buildActions()
+  doAssert rowNames() == @["a.txt", "foo/kitty.conf", "kitty/theme.conf",
+      "sway/config"]
+  ctx.inputText = ":c sway"
+  buildActions()
+  doAssert rowNames() == @["sway/config"]
+  doAssert ctx.actions[0].exec == root / "sway/config"
+  doAssert ctx.actions[0].spans == @[(0, 4)]
+  ctx.inputText = ":c kit"
+  buildActions()
+  doAssert rowNames() == @["foo/kitty.conf", "kitty/theme.conf"]
+  doAssert ctx.actions[0].spans == @[(4, 3)]
+  doAssert ctx.actions[1].spans == @[(0, 3)]
+
+block empty_query_appends_nothing_without_placeholder:
+  resetSearchState()
+  ctx.shortcuts = @[
+    Shortcut(prefix: "l", base: "loginctl lock-session", mode: smShell),
+    Shortcut(prefix: "q", base: "echo {query}", mode: smShell),
+    Shortcut(prefix: "u", base: "https://x/", mode: smUrl)]
+  for (input, exec) in [(":l", "loginctl lock-session"), (":q", "echo ''"),
+      (":l a b", "loginctl lock-session'a b'"), (":u a b", "https://x/a%20b")]:
+    ctx.inputText = input
+    buildActions()
+    doAssert ctx.actions[0].exec == exec, ctx.actions[0].exec
+  ctx.shortcuts = @[]
+  ctx.inputText = ""
+
+block dmenu_input_keeps_source_line_numbers:
+  let items = parseDmenuInput("a\r\n\nb\rc\n")
+  doAssert items.mapIt(it.label) == @["a", "b\rc"]
+  doAssert items.mapIt(it.lineIndex) == @[0, 2]
+  doAssert parseDmenuInput("").len == 0
+
+block secondary_text_beats_a_weak_label_match:
+  resetSearchState()
+  ctx.allApps = @[testApp("Bxrxoxwxsxexr"),
+      testApp("Fxoxxxtxoo", keywords = @["foto"])]
+  ctx.inputText = "browser"
+  ctx.allApps[0].keywords = @["browser"]
+  ctx.allApps[0].keywordsLower = @["browser"]
+  buildActions()
+  doAssert rowNames() == @["Bxrxoxwxsxexr"]
+  doAssert ctx.actions[0].spans.len == 0
+  ctx.allApps = @[]
+  ctx.dmenuMode = true
+  ctx.dmenuItems = @[parseDmenuLine("bxrxoxwxsxexr"),
+      parseDmenuLine("Bxrxoxwxsxexr two\0meta\x1fbrowser")]
+  buildActions()
+  doAssert ctx.actions[0].dmenuIndex == 1
+  doAssert ctx.actions[0].spans.len == 0
+  doAssert ctx.actions[1].spans.len > 0
+  ctx.dmenuMode = false
+  ctx.dmenuItems = @[]
+  ctx.inputText = ""
+
+block short_file_search_explains_itself:
+  resetSearchState()
+  ctx.inputText = ":s a"
+  buildActions()
+  if fileSearchAvailable():
+    doAssert rowNames() == @["Type at least 2 characters"]
+  ctx.inputText = ""
+
+block dry_run_ignores_placeholder_rows:
+  ctx.dryRunMode = true
+  ctx.shouldExit = false
+  performAction(Action(kind: akPlaceholder, label: "No matches"))
+  doAssert not ctx.shouldExit
+  ctx.dryRunMode = false
+
+block keypad_enter_acts_as_enter:
+  resetSearchState()
+  ctx.dryRunMode = true
+  ctx.dmenuMode = true
+  ctx.dmenuItems = @[]
+  var focus: FocusState
+  var event: Event
+  event.key.key = SDLK_KP_ENTER
+  proc press(vimMode: bool; shift = false): string =
+    ctx.config.vimMode = vimMode
+    event.key.`mod` = if shift: Keymod(KMOD_SHIFT) else: Keymod(0)
+    ctx.shouldExit = false
+    ctx.dmenuOutput = ""
+    ctx.dmenuDryRunAccepted = false
+    ctx.actions = @[Action(kind: akDmenu, label: "row", exec: "row")]
+    ctx.selectedIndex = 0
+    doAssert handleKeyDown(event, focus)
+    ctx.dmenuOutput
+  ctx.inputText = "typed"
+  doAssert press(vimMode = false) == "row"
+  doAssert press(vimMode = false, shift = true) == "typed"
+  ## In the Vim bar Enter runs the command, which rebuilds the list first.
+  ctx.dmenuItems = @[parseDmenuLine("zed")]
+  ctx.vim = VimCommandState(active: true, buffer: "zed")
+  doAssert press(vimMode = true) == "zed"
+  ctx.config.vimMode = false
+  ctx.vim = VimCommandState()
+  ctx.dmenuItems = @[]
+  ctx.dmenuMode = false
+  ctx.dryRunMode = false
+  ctx.shouldExit = false
+  ctx.actions = @[]
+  ctx.inputText = ""
+
+block command_bar_draws_the_caret:
+  resetSearchState()
+  ctx.config.cursor = "_"
+  ctx.vim = VimCommandState(active: true, buffer: "abc", cursor: 1)
+  doAssert commandBarText(1000) == "a_bc"
+  ctx.vim = VimCommandState(active: true)
+  doAssert commandBarText(1000) == "_"
+  ctx.vim = VimCommandState()
+
+block font_substitutes_are_not_matches:
+  doAssert fontFamilyMatches("Dejavu:size=16", "DejaVu Sans")
+  doAssert fontFamilyMatches("noto sans", "Foo,Noto Sans Mono")
+  doAssert not fontFamilyMatches("JetBrains Mono:size=15", "DejaVu Sans")
+
+block sdl_hints_do_not_reach_the_environment:
+  resetSearchState()
+  delEnv("SDL_APP_ID")
+  delEnv("SDL_VIDEO_DRIVER")
+  ctx.config.appId = "nimlaunch-menu"
+  ctx.config.videoDriver = "x11"
+  applySdlHints()
+  doAssert $getHint("SDL_APP_ID") == "nimlaunch-menu"
+  doAssert $getHint("SDL_VIDEO_DRIVER") == "x11"
+  doAssert not existsEnv("SDL_APP_ID") and not existsEnv("SDL_VIDEO_DRIVER")
+  discard resetHint("SDL_APP_ID")
+  discard resetHint("SDL_VIDEO_DRIVER")
+
+block openers_run_terminal_editors_in_the_terminal:
+  doAssert isTerminalEditor("/usr/bin/nvim", @[])
+  doAssert isTerminalEditor("emacs", @["-nw"])
+  doAssert not isTerminalEditor("emacs", @[])
+  doAssert not isTerminalEditor("code", @[])
+  let root = getTempDir() / "nimlaunch-openers"
+  let outFile = root / "out"
+  let oldPath = getEnv("PATH")
+  let oldVisual = getEnv("VISUAL")
+  let oldEditor = getEnv("EDITOR")
+  defer:
+    putEnv("PATH", oldPath)
+    putEnv("VISUAL", oldVisual)
+    putEnv("EDITOR", oldEditor)
+    removeDir(root)
+    ctx.config.terminalExe = ""
+  removeDir(root)
+  createDir(root)
+  proc script(name: string) =
+    writeFile(root / name, "#!/bin/sh\nprintf '%s\\n' \"$*\" > '" & outFile & "'\n")
+    setFilePermissions(root / name, {fpUserRead, fpUserWrite, fpUserExec})
+  proc output(): string =
+    for _ in 0 ..< 500:
+      if fileExists(outFile) and readFile(outFile).endsWith("\n"):
+        result = readFile(outFile).strip()
+        removeFile(outFile)
+        return
+      sleep(10)
+  putEnv("PATH", root)
+  putEnv("VISUAL", "")
+  putEnv("EDITOR", "vim")
+  doAssert not openUrl("https://example.org")
+  script("faketerm")
+  script("vim")
+  ctx.config.terminalExe = "faketerm"
+  writeFile(root / "doc", "")
+  doAssert openPathWithFallback(root / "doc")
+  doAssert output() == "-e " & root / "vim" & " " & root / "doc"
+  script("xdg-open")
+  doAssert openUrl("https://example.org")
+  doAssert output() == "https://example.org"

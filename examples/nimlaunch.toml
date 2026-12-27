@@ -18,6 +18,8 @@ max_visible_items = 8          # rows shown before the list scrolls
 center = true                  # false: use position_x / position_y instead
 vertical_align = "one-third"   # when centred: "top", "center" or "one-third"
 display = 0                    # monitor index when centred
+app_id = ""                    # Wayland app_id / X11 class, for compositor rules
+video_driver = ""              # "" (automatic), "x11" or "wayland"
 
 [font]
 fontname = "Noto Sans:size=15" # fontconfig-style "Family:size=N"

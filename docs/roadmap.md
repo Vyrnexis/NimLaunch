@@ -37,21 +37,11 @@ To decide:
 
 ### Placing a menu on Wayland
 
-Wayland apps cannot place themselves, and the
-[Start Menu docs](configuration.md#advanced-start-menu-mode) only offer
-XWayland. SDL's `SDL_APP_ID` variable gives a menu its own app ID, so the
-compositor can place it natively. Tested on Sway 1.12:
-
-```bash
-SDL_APP_ID=nimlaunch-menu nimlaunch --config ~/.config/nimlaunch/startmenu.toml
-```
-
-```
-for_window [app_id="^nimlaunch-menu$"] floating enable, border none, move absolute position 8 46
-```
-
-- Add this to the Start Menu docs.
-- Consider an `app_id` config key, so no environment variable is needed.
+Wayland apps cannot place themselves. A menu can set `[window] app_id` so the
+compositor places it, or `video_driver = "x11"` to place itself through
+XWayland (see the [Start Menu docs](configuration.md#advanced-start-menu-mode)).
+Use these keys rather than `SDL_APP_ID` or `SDL_VIDEO_DRIVER`, which launched
+apps would inherit.
 
 ## Live preview in `--dmenu` menus
 

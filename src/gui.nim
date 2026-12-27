@@ -234,36 +234,50 @@ proc loadFont(path: string; size: int; makeBold = false): Font =
     setFontStyle(f, TTF_STYLE_BOLD)
   f
 
+proc fontFamilyMatches*(requested, families: string): bool =
+  ## True when fc-match's comma-separated `families` satisfy the family part of
+  ## the configured font name. A prefix counts ("Dejavu" is "DejaVu Sans").
+  let wanted = requested.split(':')[0].strip().toLowerAscii
+  for family in families.split(','):
+    if family.strip().toLowerAscii.startsWith(wanted):
+      return true
+
 proc resolveFontPath(name: string): string =
   ## Resolve a fontconfig name to a file path via fc-match; fall back to defaults.
-  ## The result is cached (name and path) so later launches skip fc-match.
+  ## A real match is cached so later launches skip fc-match. A substitute is
+  ## not, so that installing the requested font takes effect.
   if name.len == 0:
     return DefaultFontPath
   if name.contains('/'):
     return name
+  ## The marker retires older caches, which may hold substitutes.
+  const CacheMarker = "v2"
   let cacheFile = cacheDir() / "font"
   try:
     let lines = readFile(cacheFile).splitLines()
-    if lines.len >= 2 and lines[0] == name and lines[1].len > 0 and
-        fileExists(lines[1]):
-      return lines[1]
+    if lines.len >= 3 and lines[0] == CacheMarker and lines[1] == name and
+        lines[2].len > 0 and fileExists(lines[2]):
+      return lines[2]
   except CatchableError:
     discard
   try:
     let p = startProcess(
       "fc-match",
-      args = @["-f", "%{file}\n", name],
+      args = @["-f", "%{file}\n%{family}\n", name],
       options = {poUsePath, poStdErrToStdOut}
     )
     defer: close(p)
-    let output = p.outputStream.readAll().strip()
-    if output.len > 0:
-      try:
-        createDir(cacheDir())
-        writeFile(cacheFile, name & "\n" & output & "\n")
-      except CatchableError:
-        discard
-      return output
+    ## Any fontconfig warnings come first; the answer is the last two lines.
+    let lines = p.outputStream.readAll().strip().splitLines()
+    if lines.len >= 2:
+      let path = lines[^2]
+      if fontFamilyMatches(name, lines[^1]):
+        try:
+          createDir(cacheDir())
+          writeFile(cacheFile, CacheMarker & "\n" & name & "\n" & path & "\n")
+        except CatchableError:
+          discard
+      return path
   except CatchableError:
     discard
   DefaultFontPath
@@ -636,7 +650,18 @@ proc nextRedrawDeadlineMs*(): int64 =
 # -------------------
 # Init / Shutdown
 # -------------------
+proc applySdlHints*() =
+  ## Pass the `[window]` backend keys to SDL as hints, which must happen before
+  ## SDL init. Unlike environment variables, hints are not inherited by the
+  ## apps we launch. Variables already in the environment still take priority.
+  ## (Literal names: the binding's HINT_* constants lack the `SDL_` prefix.)
+  if ctx.config.appId.len > 0:
+    discard setHint("SDL_APP_ID", ctx.config.appId.cstring)
+  if ctx.config.videoDriver.len > 0:
+    discard setHint("SDL_VIDEO_DRIVER", ctx.config.videoDriver.cstring)
+
 proc initGui*() =
+  applySdlHints()
   ensureSdl()
 
   let fontPath = resolveFontPath(ctx.config.fontName)
@@ -937,7 +962,8 @@ proc fitCaret(prompt, body: string; pos: int; cursor: string; avail: int): strin
   let before = body[0 ..< pos]
   let after = body[pos .. ^1]
   result = prompt & before & cursor & after
-  if measureText(st.font, result)[0] <= avail:
+  ## Without a window there is no font to measure with, so nothing is elided.
+  if st.isNil or measureText(st.font, result)[0] <= avail:
     return
   ## Larger cut index = shorter tail = narrower line.
   let cuts = runeCuts(before)
@@ -966,6 +992,10 @@ proc fitCaret(prompt, body: string; pos: int; cursor: string; avail: int): strin
   result = prompt & Ellipsis & cursor & after[0 ..< afterCuts[lo]]
   if afterCuts[lo] < after.len:
     result.add Ellipsis
+
+proc commandBarText*(avail: int): string =
+  ## Vim command-bar text with the caret at the command cursor.
+  fitCaret("", ctx.vim.buffer, ctx.vim.cursor, ctx.config.cursor, avail)
 
 proc drawText(x, y: int; text: string; spans: seq[(int, int)] = @[];
     selected = false; iconName = "") =
@@ -1095,9 +1125,8 @@ proc drawCommandBar() =
   if ctx.vim.prefix.len > 0:
     textX += blitText(st.font, ctx.vim.prefix, colHighlightFg, textX, barTop,
         barHeight) + m.overlayStackGapPx
-  if ctx.vim.buffer.len > 0:
-    let barText = fitCaret("", ctx.vim.buffer, ctx.vim.buffer.len, "", max(1, m.drawW - padX - textX))
-    discard blitText(st.font, barText, colHighlightFg, textX, barTop, barHeight)
+  discard blitText(st.font, commandBarText(max(1, m.drawW - padX - textX)),
+      colHighlightFg, textX, barTop, barHeight)
 
 proc drawBorder() =
   let m = currentMetrics()

@@ -156,7 +156,7 @@ editing keys as the search box.
 | *none* | `fire` | Application search |
 | `:t` | `:t nord` | Browse themes; ↑/↓ previews, Enter keeps the theme |
 | `:s` | `:s notes` | Search files (needs 2+ characters); requires `fd` or `locate` (`fd` is tried first) |
-| `:c` | `:c sway` | Search files in the XDG config directory (two levels deep) and open the match |
+| `:c` | `:c sway` | Search files in the XDG config directory (two levels deep) by relative path, such as `sway/config`, and open the match |
 | `:r`, `!` | `!htop` | Run a shell command in your terminal |
 | `:<prefix>` | `:g rust` | Your own `[[shortcuts]]` |
 | `:<group>` | `:sys lock` | Your own `[[groups]]` / shortcut groups |

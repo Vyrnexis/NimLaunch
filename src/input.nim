@@ -376,7 +376,8 @@ proc handleNavigationKey(sym: Keycode; modState: Keymod): bool =
     false
 
 proc handleKeyDown*(ev: Event; focus: var FocusState): bool =
-  let sym = ev.key.key
+  ## Keypad Enter is Enter in every mode.
+  let sym = if ev.key.key == SDLK_KP_ENTER: SDLK_RETURN else: ev.key.key
   let modState = ev.key.`mod`
   let ctrlHeld = (modState and KMOD_CTRL) != 0
   let shiftHeld = (modState and KMOD_SHIFT) != 0

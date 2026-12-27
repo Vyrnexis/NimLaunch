@@ -99,7 +99,9 @@ proc loadShortcutsSection(tbl: toml.TomlValueRef; cfgPath: string) =
     let scTbl = scVal.getTable()
     let prefixRaw = scTbl.getOrDefault("prefix").getStr("")
     var prefix = normalizePrefix(prefixRaw)
-    let base = scTbl.getOrDefault("base").getStr("").strip()
+    ## A trailing space is meaningful: it separates `base` from an appended query.
+    let base = scTbl.getOrDefault("base").getStr("").strip(trailing = false)
+        .strip(leading = false, chars = {'\t', '\r', '\n'})
     let label = scTbl.getOrDefault("label").getStr("").strip(chars = {'\t',
         '\r', '\n'})
     let modeStr = scTbl.getOrDefault("mode").getStr("url").toLowerAscii
@@ -107,7 +109,7 @@ proc loadShortcutsSection(tbl: toml.TomlValueRef; cfgPath: string) =
     let runModeStr = scTbl.getOrDefault("run_mode").getStr("").strip().toLowerAscii
     let stayOpen = scTbl.getOrDefault("stay_open").getBool(false)
 
-    if base.len == 0:
+    if base.strip().len == 0:
       continue
     if group.len > 0:
       prefix.setLen(0)
@@ -227,6 +229,13 @@ proc initLauncherConfig*() =
     ctx.config.displayIndex = sec.getOrDefault("display").getInt(
         ctx.config.displayIndex)
     ctx.config.opacity = sec.getOrDefault("opacity").getFloat(ctx.config.opacity)
+    ctx.config.appId = sec.getOrDefault("app_id").getStr(ctx.config.appId)
+    let driver = sec.getOrDefault("video_driver").getStr("").strip().toLowerAscii
+    if driver in ["", "x11", "wayland"]:
+      ctx.config.videoDriver = driver
+    else:
+      stderr.writeLine "NimLaunch warning: ignoring invalid [window] video_driver \"" &
+          driver & "\" in " & cfgPath
 
   ## font
   withSection(tbl, "font", cfgPath):
@@ -311,9 +320,9 @@ proc initLauncherConfig*() =
   ctx.config.themeName = chosen
   if baseMatchFgColorHex.len == 0:
     baseMatchFgColorHex = ctx.config.matchFgColorHex
+  ## Startup never writes the theme file: a config that lacks the saved theme
+  ## (another `--config`) must not overwrite the user's choice.
   applyTheme(ctx.config, chosen)
-  if configValid and chosen != lastName:
-    discard saveLastTheme()
 
   ## guard rails for ctx.config values that affect layout/search limits
   ctx.config.winWidth = clamp(ctx.config.winWidth, 200, 4000)

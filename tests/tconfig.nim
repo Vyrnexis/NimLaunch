@@ -285,6 +285,48 @@ bgColorHex = "#222222"
     loadConfigText("", savedTheme = "No Such Theme")
     check ctx.config.themeName == ctx.themeList[0].name
 
+  test "loading a config without the saved theme keeps the theme file":
+    let root = getTempDir() / "nimlaunch-test-theme-keep"
+    let cfgPath = root / "other.toml"
+    let hadCacheHome = existsEnv("XDG_CACHE_HOME")
+    let oldCacheHome = getEnv("XDG_CACHE_HOME")
+    defer:
+      if hadCacheHome: putEnv("XDG_CACHE_HOME", oldCacheHome)
+      else: delEnv("XDG_CACHE_HOME")
+      removeDir(root)
+    putEnv("XDG_CACHE_HOME", root)
+    createDir(root / "nimlaunch")
+    writeFile(root / "nimlaunch" / "theme", "Mine\n")
+    writeFile(cfgPath, "")
+    ctx.configOverridePath = cfgPath
+    initLauncherConfig()
+    check ctx.config.themeName == ctx.themeList[0].name
+    check readFile(root / "nimlaunch" / "theme") == "Mine\n"
+
+  test "shortcut base keeps a trailing space only":
+    loadConfigText("""
+[[shortcuts]]
+prefix = "a"
+base = "  echo "
+[[shortcuts]]
+prefix = "b"
+base = "echo\t\n"
+[[shortcuts]]
+prefix = "c"
+base = "   "
+""")
+    check ctx.shortcuts.mapIt(it.base) == @["echo ", "echo"]
+
+  test "window app_id and video_driver load; invalid drivers are ignored":
+    loadConfigText("")
+    check ctx.config.appId == ""
+    check ctx.config.videoDriver == ""
+    loadConfigText("[window]\napp_id = \"menu\"\nvideo_driver = \"X11\"\n")
+    check ctx.config.appId == "menu"
+    check ctx.config.videoDriver == "x11"
+    loadConfigText("[window]\nvideo_driver = \"kmsdrm\"\n")
+    check ctx.config.videoDriver == ""
+
   test "obsolete [theme] last_chosen is ignored":
     loadConfigText("[theme]\nlast_chosen = \"Nord\"\n")
     check ctx.config.themeName == "Default"
@@ -366,6 +408,8 @@ base = "z"
     check win["position_y"].getInt() == d.positionY
     check win["vertical_align"].getStr() == d.verticalAlign
     check win["display"].getInt() == d.displayIndex
+    check win["app_id"].getStr() == d.appId
+    check win["video_driver"].getStr() == d.videoDriver
     check tbl["font"]["fontname"].getStr() == d.fontName
     let inp = tbl["input"].getTable()
     check inp["prompt"].getStr() == d.prompt

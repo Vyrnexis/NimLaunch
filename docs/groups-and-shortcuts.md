@@ -50,11 +50,12 @@ Usage: `:w nim language`
 
 Text after the prefix replaces every `{query}` in `base`. If `base` has no
 placeholder, the query is appended to the end, so end `base` with any needed
-separator. How the query is inserted depends on `mode`:
+separator (a trailing space is kept). Without a placeholder, an empty query
+appends nothing. How the query is inserted depends on `mode`:
 
 | Mode | Query inserted as |
 | ---- | ----------------- |
-| `url` | URL-encoded |
+| `url` | URL-encoded (spaces as `%20`) |
 | `shell` | Shell-quoted for you (do not add quotes around `{query}`) |
 | `file` | Raw text; `~` is expanded afterwards |
 
