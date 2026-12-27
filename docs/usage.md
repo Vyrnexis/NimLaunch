@@ -39,7 +39,7 @@ Apps that need a terminal open in [your terminal](configuration.md#terminal).
 
 | Type | Effect |
 | ---- | ------ |
-| `:` | List every command. `:sy` narrows the list; Enter fills in the selected one |
+| `:` | List every command. `:sy` narrows the list. Enter runs the selected one, or fills it in if it needs text or opens a menu |
 | `:t` | Browse themes. ↑/↓ previews, Enter keeps the theme, Esc closes without changing it |
 | `:s notes` | Find files and folders by name (2+ characters) |
 | `:c sway` | Find a file in your config directory, up to two folders deep, by its path, such as `sway/config` |
@@ -107,6 +107,7 @@ list, so you can go on with `j` and `k`. Backspace in an empty bar also closes i
 | `--dmenu` | Choose from lines on standard input. See [Dmenu mode](dmenu.md) |
 | `-p`, `--prompt TEXT` | With `--dmenu`: the prompt to show |
 | `--index` | With `--dmenu`: print the line number, counted from 0, instead of the text |
+| `--input` | With `--dmenu`: Enter returns the typed text |
 | `--password` | With `--dmenu`: ask for a hidden value |
 | `-i` | Accepted for dmenu compatibility; matching always ignores case |
 | `-v`, `--version` | Print the version |

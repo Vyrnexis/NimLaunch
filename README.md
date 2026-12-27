@@ -77,7 +77,7 @@ own shortcuts and change the look, then open NimLaunch again.
 | [Shortcuts and groups](docs/groups-and-shortcuts.md) | Your own commands and menus |
 | [Themes](docs/themes.md) | Built-in themes and making your own |
 | [Dmenu mode](docs/dmenu.md) | Menus for scripts |
-| [Examples](examples/README.md) | A sample config and ten scripts |
+| [Examples](examples/README.md) | A sample config and twelve scripts |
 | [Troubleshooting](docs/troubleshooting.md) | Common problems and fixes |
 | [Roadmap](docs/roadmap.md) | Ideas for later |
 

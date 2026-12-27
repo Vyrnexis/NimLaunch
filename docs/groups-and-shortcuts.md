@@ -71,8 +71,11 @@ inserted depends on the mode:
 | `shell` | Quoted for the shell, so do not add your own quotes |
 | `file` | As typed; `~` works |
 
-Without `{query}`, the text is added to the end of `base`. If the command needs a
-space before it, end `base` with one.
+Without `{query}`, the text is added to the end of `base`. In `shell` mode a space
+is put before it, so `:cb img` runs your `clip.sh` as `clip.sh img`.
+
+A shortcut that needs no text runs as soon as you pick it. One that needs text (it
+has `{query}`, or `base` ends in a space or `=`) waits for you to type it.
 
 ## Groups
 
@@ -119,8 +122,8 @@ base  = "journalctl -u {query} -b"
 mode  = "shell"
 ```
 
-`:svc sshd` lists both actions, ready to run for `sshd`. The list is empty until
-you type something.
+`:svc sshd` lists both actions, ready to run for `sshd`. Before you type a
+name, `:svc` shows what is available.
 
 ## Confirmation
 
@@ -144,7 +147,9 @@ Logout.
 
 **Type `:`** to list the built-in commands, your shortcuts and your groups. `:sy`
 finds commands that start with those letters and `:theme` searches the
-descriptions. Enter fills in the selected command.
+descriptions. Enter runs the selected command, or fills it in when it needs more
+text or opens a menu. If one command begins with another, such as `:g` and `:gh`,
+typing the short one shows both.
 
 **Or search for the label.** Three characters are enough: `reboot` shows
 `Reboot · :sys` among the apps. The text must appear in the label as you typed

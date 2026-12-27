@@ -6,7 +6,7 @@ you like and edit it; everything here is meant to be read.
 | Path | What it is |
 |------|------------|
 | [`nimlaunch.toml`](nimlaunch.toml) | A commented showcase config: URL, shell, file and terminal shortcuts, filter and pass groups, `stay_open`, a custom-theme template, and an entry for every script below |
-| [`scripts/`](scripts) | Ten self-contained dmenu scripts (table below) |
+| [`scripts/`](scripts) | Twelve self-contained dmenu scripts (table below) |
 | [`themes-extra.toml`](themes-extra.toml) | 64 more themes; copy the blocks you like into your config |
 
 ## Install
@@ -43,9 +43,11 @@ and is written to be read top to bottom.
 | [`nimlaunch_power.sh`](scripts/nimlaunch_power.sh) | Lock, suspend, log out, reboot, shut down | `systemctl`, `loginctl` | Confirmation submenu for destructive actions |
 | [`nimlaunch_steam.sh`](scripts/nimlaunch_steam.sh) | Launch installed Steam games with their icons | `steam`, `awk` | Reading `libraryfolders.vdf` and `appmanifest_*.acf`, icon paths |
 | [`nimlaunch_wifi.sh`](scripts/nimlaunch_wifi.sh) | Networks with signal and security; connect, rescan, toggle Wi-Fi | `nmcli` | **Hidden input**: the password prompt uses `--password` |
-| [`nimlaunch_windows.sh`](scripts/nimlaunch_windows.sh) | Window switcher with app icons | niri, Hyprland or sway (each with `jq`), or `wmctrl` on X11 | Compositor detection, JSON to rows |
-| [`nimlaunch_calculator.sh`](scripts/nimlaunch_calculator.sh) | Interactive calculator with history; picking a result copies it | `bc`; `wl-copy` or `xclip` | A menu loop, input validation, Enter-on-no-match |
-| [`nimlaunch_screenshot.sh`](scripts/nimlaunch_screenshot.sh) | Area, full screen or window, to the clipboard or a file | niri, or `grim` + `slurp` (Wayland), or `maim` (X11) | Choosing a toolchain at runtime; also scriptable: `area clipboard` |
+| [`nimlaunch_windows.sh`](scripts/nimlaunch_windows.sh) | Window switcher with app icons | niri, Hyprland or sway (each with `jq`), KDE Plasma (`busctl` and `jq`), or `wmctrl` on X11 | Compositor detection, JSON to rows |
+| [`nimlaunch_calculator.sh`](scripts/nimlaunch_calculator.sh) | Interactive calculator with history; picking a result copies it | `awk`; `wl-copy` or `xclip` | A menu loop, input validation, `--input` |
+| [`nimlaunch_screenshot.sh`](scripts/nimlaunch_screenshot.sh) | Area, full screen or window, to the clipboard or a file | niri, `spectacle` (KDE), or `grim` + `slurp` (Wayland), or `maim` (X11) | Choosing a toolchain at runtime; also scriptable: `area clipboard` |
+| [`nimlaunch_ssh.sh`](scripts/nimlaunch_ssh.sh) | Connect to a host from your SSH config, or type another one | `ssh`, a terminal | Reading a config file, a list that also takes free text |
+| [`nimlaunch_processes.sh`](scripts/nimlaunch_processes.sh) | End or force quit one of your own programs, after asking | `ps` | A destructive action behind a confirmation |
 
 All scripts need `bash` 4.4 or newer. `notify-send` is optional everywhere.
 
@@ -57,9 +59,11 @@ The scripts follow one pattern, so you can lift pieces into your own:
 - Binaries are overridable (`NIMLAUNCH_BIN=./bin/nimlaunch bash nimlaunch_audio.sh`)
   and a missing dependency exits with status 127 and a message saying what to install.
 - Esc (NimLaunch exits with status 1) ends the script quietly with status 0.
+- Errors go to the terminal and to a notification, since a script started from
+  NimLaunch has no terminal.
 - Rows carry an icon through `label\0icon\x1fname`; the chosen row is mapped back
   to an id by index, never by parsing the label.
-- Free-text prompts use a single instruction row and Shift+Enter; passwords
+- Free-text prompts use `--dmenu --input`, which needs NimLaunch 0.15; passwords
   use `--dmenu --password`.
 
 See [docs/dmenu.md](../docs/dmenu.md) for the input and output format.

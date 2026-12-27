@@ -21,7 +21,7 @@ printf 'one\ntwo\nthree\n' | nimlaunch --dmenu
 ## Usage
 
 ```
-nimlaunch --dmenu [-p PROMPT] [--index] [-i] [--dry-run] [-c CONFIG]
+nimlaunch --dmenu [-p PROMPT] [--index | --input] [-i] [--dry-run] [-c CONFIG]
 nimlaunch --dmenu --password [-p PROMPT] [-c CONFIG]
 ```
 
@@ -31,6 +31,7 @@ nimlaunch --dmenu --password [-p PROMPT] [-c CONFIG]
 | `-p`, `--prompt TEXT` | Replace the configured `[input] prompt` for this run; only valid with `--dmenu` |
 | `-c`, `--config PATH` | Use another config file (theme, font, width, icons) |
 | `--index` | Print the 0-based index of the chosen input line instead of its text |
+| `--input` | [Free text](#free-text) first: what you type becomes the first row, so `Enter` returns it. Not allowed with `--index` or `--password` |
 | `--password` | Hidden free text: typed characters show as `•`. Not allowed without `--dmenu` or with `--index` |
 | `-i` | Accepted for dmenu/rofi compatibility; matching is always case-insensitive |
 | `--dry-run` | Accepted, but has no effect: dmenu mode only prints anyway |
@@ -73,7 +74,7 @@ printf 'Firefox\0icon\x1ffirefox\x1fmeta\x1fweb browser\nSection\0nonselectable\
 |-----|--------|
 | `icon` | Icon name or path (see above) |
 | `meta` | Extra search text. It is matched but never shown, and a row that only matches through `meta` ranks below label matches |
-| `nonselectable` | With value `true` the row is shown but `Enter` on it does nothing |
+| `nonselectable` | With value `true` the row is a heading: it is shown, but the selection skips it |
 
 Unknown keys are ignored.
 
@@ -100,22 +101,26 @@ and still accepts free text.
 ## Free text
 
 A script often needs a value that is not in the list: a note, an
-expression, a new name. Dmenu mode returns what you typed in two cases:
+expression, a new name. Use `--input` for that. What you type is shown as the
+first row, already selected, so a plain `Enter` returns it:
+
+```bash
+note="$(printf 'Type a note, then press Enter\0nonselectable\x1ftrue\n' |
+  nimlaunch --dmenu --input -p "Note:")" || exit 0
+[[ -n "$note" ]] || exit 0
+printf '%s\n' "$note" >> ~/notes.txt
+```
+
+Other rows stay in the list below the typed text, for example earlier values to
+pick again.
+
+Without `--input`, `Enter` picks the highlighted row, and the typed text is
+returned in two cases:
 
 - **`Shift+Enter`** always returns the typed text, whatever the list shows.
 - **`Enter` while the list says "No matches"** returns it too.
 
-Nothing is returned for an empty query. Because a plain `Enter` picks the
-highlighted row when something matches, scripts that want text show one
-instruction row and tell the user to press `Shift+Enter`:
-
-```bash
-hint="Type your note, then press Shift+Enter"
-note="$(printf '%s\0icon\x1f%s\n' "$hint" dialog-information |
-  nimlaunch --dmenu -p "Note:")" || exit 0
-[[ -n "$note" && "$note" != "$hint" ]] || exit 0
-printf '%s\n' "$note" >> ~/notes.txt
-```
+Nothing is returned for an empty query.
 
 The output of free text looks exactly like a chosen row, so compare it with
 your known labels before acting on it, and treat anything else as input. The
@@ -220,6 +225,6 @@ Scripts also work from a compositor key binding, with no config at all.
 
 ## Example scripts
 
-[`examples/`](../examples/README.md) has ten scripts to use as they are or copy
-from: audio, Bluetooth, calculator, clipboard, power, screenshots, Steam, Wi-Fi,
-window switching and a guided tour.
+[`examples/`](../examples/README.md) has twelve scripts to use as they are or copy
+from: audio, Bluetooth, calculator, clipboard, power, processes, screenshots, SSH,
+Steam, Wi-Fi, window switching and a guided tour.
