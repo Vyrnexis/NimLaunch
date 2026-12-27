@@ -60,7 +60,8 @@ enabled = true
 #   group      puts it in a menu instead of giving it a prefix (see Groups)
 #
 # A shortcut without {query} runs as soon as you pick it. You can also find it
-# by its label in the normal search: try `downloads` or `reboot`.
+# by its label in the normal search: try `downloads` or `reboot`. If `base` ends
+# in a space or "=", NimLaunch waits for text and adds it at the end.
 
 # Web searches: `:g rust`
 [[shortcuts]]
