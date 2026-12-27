@@ -1,168 +1,238 @@
 # ── Default config file written on first run ────────────────────────────
 const defaultToml* = """
-# ==========================
-# NimLaunch Configuration
-# ==========================
-# This file controls how NimLaunch looks and behaves.
-# All settings are optional — if removed, defaults will be used.
-# Edit values, save, and restart NimLaunch to apply changes.
-# Colors must be in HEX format (e.g., "#RRGGBB").
+# NimLaunch configuration
+#
+# Every setting is optional: delete a line and its default is used.
+# Changes apply the next time NimLaunch opens. To edit this file, type `:config`.
+#
+# Try these in NimLaunch:
+#   fire           find an app                 :            list every command
+#   :s notes       find files and folders      :t           browse themes
+#   :r htop        run a command (or !htop)    :c sway      find a config file
+#   :g rust        your shortcuts, below       :sys         your groups, below
+#
+# Guides: https://github.com/Vyrnexis/NimLaunch#documentation
+
+# ── Look and feel ───────────────────────────────────────────────────────
 
 [window]
-width = 500                       # Width of the launcher window in pixels
-line_height = 22                  # Minimum row height in pixels (12 - 200); never smaller than the font needs
-show_clock = true                 # false hides the clock in the corner
-opacity = 1.0                     # Window opacity (0.1 - 1.0); requires SDL support
-max_visible_items = 10            # Number of items visible at once (affects height)
-center = true                     # true: center window horizontally; false: use position_x/position_y
-position_x = 20                   # X position in pixels when center=false
-position_y = 500                  # Y position in pixels when center=false
-vertical_align = "one-third"      # Only used when center=true; "top", "center", or "one-third"
-display = 0                       # Display index when center=true (0 = primary)
-app_id = ""                       # Wayland app_id / X11 class, for compositor rules
-video_driver = ""                 # "" (automatic), "x11" or "wayland"
-layer_shell = false               # Wayland: true lets NimLaunch place itself (not on GNOME)
+width = 500                    # pixels
+max_visible_items = 10         # rows shown before the list scrolls
+line_height = 22               # minimum row height in pixels
+show_clock = true
+opacity = 1.0                  # 0.1 - 1.0; some compositors ignore it
+center = true                  # false: use position_x and position_y
+vertical_align = "one-third"   # when centered: "top", "one-third" or "center"
+position_x = 20
+position_y = 500
+display = 0                    # monitor when centered; 0 is the primary one
+layer_shell = false            # Wayland: true lets NimLaunch place itself (not on GNOME)
+app_id = ""                    # Wayland app ID / X11 class, for compositor rules
+video_driver = ""              # "" (automatic), "wayland" or "x11"
 
 [font]
-fontname = "Dejavu:size=16"       # Font name & size (e.g., "Font Family:size=N")
+fontname = "Dejavu:size=16"    # "Font Family:size=N"
 
 [input]
-prompt = "> "                     # Prompt prefix shown before your query
-cursor = "_"                      # Cursor character displayed after query text
-vim_mode = false                  # true enables Vim-style modes/hjkl navigation
+prompt = "> "
+cursor = "_"
+vim_mode = false               # true: move with h j k l, search with /
 
 [terminal]
-program = ""                      # Terminal emulator for :r, ! and Terminal=true apps
-                                  # Empty or not found: $TERMINAL is tried, then kitty,
-                                  # alacritty, wezterm, foot, gnome-terminal, konsole,
-                                  # xfce4-terminal and xterm
+program = ""                   # e.g. "kitty"; empty finds an installed one
 
 [border]
-width = 2                         # Border thickness in pixels (0 = no border)
+width = 2                      # 0 removes the border
 
 [icons]
-enabled = true                    # Set to false to hide icons in the list
+enabled = true
 
-# ==========================
-# Groups
-# ==========================
-# Define group names used by [[shortcuts]]. Avoid the built-in command names
-# (s, c, t, r) and shortcut prefixes: those always win, and NimLaunch
-# warns on stderr when a group can never be reached.
-# query_mode = "filter" (default) or "pass".
-
-[[groups]]
-name = "sys"
-query_mode = "filter"
-
-# ==========================
-# Shortcuts
-# ==========================
-# Define custom prefix triggers. Each shortcut supports:
-#   prefix  = letters you trigger with ':' (e.g., ":g"); leading/trailing ':' is optional
-#   label   = text shown before your query in the results list
-#   base    = template containing optional {query} placeholder
-#   mode    = "url" (default), "shell", or "file"
-#   group   = optional group name (e.g. "sys")
-#   run_mode = "terminal" (default) or "spawn" for shell commands
-#   stay_open = true keeps NimLaunch open after running the action
-#   confirm = true asks "Cancel / Yes" before running it
+# ── Shortcuts ───────────────────────────────────────────────────────────
+# A shortcut runs when you type its prefix after a colon: `:g rust`.
 #
-# An entry that needs no argument (no {query}, base not ending in a space or
-# "=", not in a "pass" group) is also found by its label in the normal search.
-# Type ':' alone to list all commands.
+#   prefix     what you type after the colon
+#   label      the text shown in the list
+#   base       the address, command or path; {query} becomes what you type
+#   mode       "url" (default), "shell" for a command, "file" for a file or folder
+#   run_mode   for commands: "terminal" (default) or "spawn" for no window
+#   confirm    true asks "Cancel / Yes" first
+#   stay_open  true keeps NimLaunch open, to run it again
+#   group      puts it in a menu instead of giving it a prefix (see Groups)
+#
+# A shortcut without {query} runs as soon as you pick it. You can also find it
+# by its label in the normal search: try `downloads` or `reboot`. If `base` ends
+# in a space or "=", NimLaunch waits for text and adds it at the end.
 
+# Web searches: `:g rust`
 [[shortcuts]]
-prefix = ":g"
+prefix = "g"
 label  = "Search Google: "
 base   = "https://www.google.com/search?q={query}"
-mode   = "url"
 
 [[shortcuts]]
-prefix = ":w"
-label  = "Search Wiki: "
+prefix = "w"
+label  = "Search Wikipedia: "
 base   = "https://en.wikipedia.org/wiki/Special:Search?search={query}"
-mode   = "url"
 
 [[shortcuts]]
-prefix = ":y"
+prefix = "y"
 label  = "Search YouTube: "
 base   = "https://www.youtube.com/results?search_query={query}"
-mode   = "url"
 
-# ==========================
-# Run commands
-# ==========================
-# Use `:r` (or `!`) to execute shell commands directly without a custom shortcut.
+# A command in a terminal: `:man ls`. {query} is quoted for you.
+[[shortcuts]]
+prefix = "man"
+label  = "Manual page: "
+base   = "man {query}"
+mode   = "shell"
+
+# A file, opened in its default app
+[[shortcuts]]
+prefix = "config"
+label  = "NimLaunch settings"
+base   = "~/.config/nimlaunch/nimlaunch.toml"
+mode   = "file"
+
+# ── Groups ──────────────────────────────────────────────────────────────
+# Shortcuts with the same `group` form a menu. `:sys` opens this one and
+# `:sys re` narrows it to Reboot. Nothing else is needed to create a group.
+# The names s, c, t and r are taken by the built-in commands.
 
 [[shortcuts]]
-group     = "sys"
-label     = "Lock"
-base      = "loginctl lock-session"
-mode      = "shell"
-run_mode  = "spawn"
-stay_open = false
+group    = "sys"
+label    = "Lock"
+base     = "loginctl lock-session"
+mode     = "shell"
+run_mode = "spawn"
 
 [[shortcuts]]
-group     = "sys"
-label     = "Suspend"
-base      = "systemctl suspend"
-mode      = "shell"
-run_mode  = "spawn"
-stay_open = false
+group    = "sys"
+label    = "Suspend"
+base     = "systemctl suspend"
+mode     = "shell"
+run_mode = "spawn"
 
 [[shortcuts]]
-group     = "sys"
-label     = "Shutdown"
-base      = "systemctl poweroff"
-mode      = "shell"
-run_mode  = "spawn"
-stay_open = false
-confirm   = true
+group    = "sys"
+label    = "Shutdown"
+base     = "systemctl poweroff"
+mode     = "shell"
+run_mode = "spawn"
+confirm  = true
 
 [[shortcuts]]
-group     = "sys"
-label     = "Reboot"
-base      = "systemctl reboot"
-mode      = "shell"
-run_mode  = "spawn"
-stay_open = false
-confirm   = true
+group    = "sys"
+label    = "Reboot"
+base     = "systemctl reboot"
+mode     = "shell"
+run_mode = "spawn"
+confirm  = true
 
 [[shortcuts]]
-group     = "sys"
-label     = "Logout"
-base      = "loginctl terminate-user $USER"
+group    = "sys"
+label    = "Logout"
+base     = "loginctl terminate-user $USER"
+mode     = "shell"
+run_mode = "spawn"
+confirm  = true
+
+# Volume: stay_open lets you press Enter again for another step.
+# These use wpctl, which comes with PipeWire's WirePlumber.
+[[shortcuts]]
+group     = "vol"
+label     = "Volume up"
+base      = "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
 mode      = "shell"
 run_mode  = "spawn"
-stay_open = false
-confirm   = true
+stay_open = true
 
-# ==========================
-# Themes
-# ==========================
-# 20 themes are built into NimLaunch; you do not need to define any.
-# Browse them with `:t` in the launcher, or run `nimlaunch --list-themes`.
+[[shortcuts]]
+group     = "vol"
+label     = "Volume down"
+base      = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+mode      = "shell"
+run_mode  = "spawn"
+stay_open = true
+
+[[shortcuts]]
+group     = "vol"
+label     = "Mute or unmute"
+base      = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+mode      = "shell"
+run_mode  = "spawn"
+
+# Folders: add your own projects here.
+[[shortcuts]]
+group = "dir"
+label = "Home folder"
+base  = "~"
+mode  = "file"
+
+[[shortcuts]]
+group = "dir"
+label = "Downloads"
+base  = "~/Downloads"
+mode  = "file"
+
+[[shortcuts]]
+group = "dir"
+label = "Documents"
+base  = "~/Documents"
+mode  = "file"
+
+# ── Groups that take text ───────────────────────────────────────────────
+# With query_mode = "pass", the text goes to the shortcuts as {query} instead of
+# narrowing the menu: `:web nim lang` offers that search on each site. Only
+# these groups need a [[groups]] block.
+
+[[groups]]
+name       = "web"
+query_mode = "pass"
+
+[[shortcuts]]
+group = "web"
+label = "DuckDuckGo: "
+base  = "https://duckduckgo.com/?q={query}"
+
+[[shortcuts]]
+group = "web"
+label = "GitHub: "
+base  = "https://github.com/search?q={query}"
+
+[[shortcuts]]
+group = "web"
+label = "Reddit: "
+base  = "https://www.reddit.com/search/?q={query}"
+
+[[shortcuts]]
+group = "web"
+label = "OpenStreetMap: "
+base  = "https://www.openstreetmap.org/search?query={query}"
+
+# ── Scripts ─────────────────────────────────────────────────────────────
+# Scripts can show their own menus with `nimlaunch --dmenu`. Ready-made ones for
+# Wi-Fi, Bluetooth, clipboard history, a calculator and more:
+# https://github.com/Vyrnexis/NimLaunch/tree/main/examples
+# Save one in ~/.config/nimlaunch/scripts and remove the # signs:
 #
-# To add your own theme, or to override a built-in one, add a [[themes]]
-# block. A block whose name matches a built-in theme (case-insensitive)
-# replaces it; any other name adds a new theme to the `:t` selector.
-# Colors:
-#   bgColorHex          = Window background
-#   fgColorHex          = Normal text color
-#   highlightBgColorHex = Background of selected/highlighted item
-#   highlightFgColorHex = Text color of selected/highlighted item
-#   borderColorHex      = Window border color
-#   matchFgColorHex     = Color for matching characters in search results
-#                         (empty = inherit the default match color)
+# [[shortcuts]]
+# prefix   = "wifi"
+# label    = "Wi-Fi networks"
+# base     = "bash ~/.config/nimlaunch/scripts/nimlaunch_wifi.sh"
+# mode     = "shell"
+# run_mode = "spawn"
+
+# ── Themes ──────────────────────────────────────────────────────────────
+# 20 themes are built in. Pick one with `:t`; the choice is remembered.
+# To add your own, remove the # signs. Using the name of a built-in theme
+# replaces that theme.
 #
 # [[themes]]
 # name                = "My Theme"
-# bgColorHex          = "#111111"
-# fgColorHex          = "#f0f0f0"
-# highlightBgColorHex = "#2a2a2a"
-# highlightFgColorHex = "#ffffff"
+# bgColorHex          = "#111111"   # window background
+# fgColorHex          = "#f0f0f0"   # text
+# highlightBgColorHex = "#2a2a2a"   # selected row
+# highlightFgColorHex = "#ffffff"   # text in the selected row
 # borderColorHex      = "#555555"
-# matchFgColorHex     = "#ff8c42"
-
+# matchFgColorHex     = "#ff8c42"   # matched letters
 """

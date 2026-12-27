@@ -180,6 +180,15 @@ proc nameConflicts*(): seq[string] =
     elif ctx.groupQueryModes.hasKey(sc.prefix):
       result.add "shortcut prefix \"" & sc.prefix & "\" shadows the group of the same name"
 
+proc starterConfig(cfgPath: string): string =
+  ## The default config for `cfgPath`: its `:config` shortcut opens that file,
+  ## also with `--config` or a custom XDG_CONFIG_HOME.
+  const StandardPath = "~/.config/nimlaunch/nimlaunch.toml"
+  let path = absolutePath(cfgPath)
+  if path == expandTilde(StandardPath): defaultToml
+  else: defaultToml.replace("\"" & StandardPath & "\"",
+      "\"" & path.multiReplace(("\\", "\\\\"), ("\"", "\\\"")) & "\"")
+
 proc initLauncherConfig*() =
   ## Initialize defaults, read TOML, apply last theme, compute geometry.
   ctx.config = Config()
@@ -191,7 +200,7 @@ proc initLauncherConfig*() =
   if not fileExists(cfgPath):
     try:
       createDir(parentDir(cfgPath))
-      writeFile(cfgPath, defaultToml)
+      writeFile(cfgPath, starterConfig(cfgPath))
       stderr.writeLine "Created default config at " & cfgPath
     except CatchableError as e:
       stderr.writeLine "NimLaunch warning: unable to write default config at " &
@@ -291,7 +300,7 @@ proc initLauncherConfig*() =
 
   ## A broken config keeps the in-code settings and built-in themes; only the
   ## default shortcuts and groups come from `defaultToml`.
-  let listsTbl = if configValid: tbl else: toml.parseString(defaultToml)
+  let listsTbl = if configValid: tbl else: toml.parseString(starterConfig(cfgPath))
   loadGroupsSection(listsTbl, cfgPath)
   loadShortcutsSection(listsTbl, cfgPath)
   ensureGroupDefaults()

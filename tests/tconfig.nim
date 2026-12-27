@@ -243,6 +243,11 @@ suite "Configuration and Shortcuts tests":
     loadConfigText(defaultToml)
     check ctx.shortcuts.filterIt(it.confirm).mapIt(it.label) ==
         @["Shutdown", "Reboot", "Logout"]
+    check nameConflicts().len == 0
+    ## Every example in the file is loaded, and only `web` passes text on.
+    check ctx.shortcuts.len == defaultToml.count("\n[[shortcuts]]")
+    for name, mode in ctx.groupQueryModes:
+      check (mode == gqmPass) == (name == "web")
     check ctx.themeList.len == BuiltinThemes.len
     check ctx.config.themeName == "Default"
 
@@ -493,3 +498,14 @@ base = "z"
     check ctx.config.winWidth == Config().winWidth
     check ctx.groupQueryModes.hasKey("sys")
     check ctx.shortcuts.len > 0
+    ## `:config` opens the broken file, to fix it.
+    check ctx.shortcuts.filterIt(it.prefix == "config")[0].base == cfgPath
+
+  test "a new config points :config at itself":
+    let cfgPath = getTempDir() / "nimlaunch_test_new \"x\".toml"
+    removeFile(cfgPath)
+    defer: removeFile(cfgPath)
+    ctx.configOverridePath = cfgPath
+    initLauncherConfig()
+    check fileExists(cfgPath)
+    check ctx.shortcuts.filterIt(it.prefix == "config")[0].base == cfgPath
