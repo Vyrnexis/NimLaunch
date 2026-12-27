@@ -76,5 +76,3 @@ task test, "Run all test suites":
 task clean, "Remove build artifacts and caches":
   rmDir("bin")
   rmDir("nimcache")
-
-task build, "Default build": nimReleaseTask()
