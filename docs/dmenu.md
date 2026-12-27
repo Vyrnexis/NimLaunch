@@ -1,4 +1,4 @@
-# Dmenu Mode
+# Dmenu mode
 
 `nimlaunch --dmenu` turns NimLaunch into a generic picker. It does not scan
 applications: it reads rows from standard input, shows them in the usual window
@@ -9,6 +9,14 @@ building block for audio, Wi-Fi, power, clipboard and window menus; the
 ```bash
 printf 'one\ntwo\nthree\n' | nimlaunch --dmenu
 ```
+
+- [Usage](#usage)
+- [Input format](#input-format)
+- [Output and exit codes](#output-and-exit-codes)
+- [Free text](#free-text) and [passwords](#passwords)
+- [Matching](#matching)
+- [Writing your own script](#writing-your-own-script)
+- [Adding scripts to NimLaunch](#adding-scripts-to-nimlaunch)
 
 ## Usage
 
@@ -25,7 +33,7 @@ nimlaunch --dmenu --password [-p PROMPT] [-c CONFIG]
 | `--index` | Print the 0-based index of the chosen input line instead of its text |
 | `--password` | Hidden free text: typed characters show as `•`. Not allowed without `--dmenu` or with `--index` |
 | `-i` | Accepted for dmenu/rofi compatibility; matching is always case-insensitive |
-| `--dry-run` | Accepted for consistency; has no effect in dmenu mode |
+| `--dry-run` | Accepted, but has no effect: dmenu mode only prints anyway |
 
 Dmenu mode uses your normal configuration, so it follows your theme, font and
 window settings. It skips the launcher's single-instance toggle: a dmenu run
@@ -139,17 +147,11 @@ From best to weakest, a query matches a row when it is:
 3. the **initials** of its words: `vsc` finds "Visual Studio Code",
 4. its **letters in order**: `tdsk` finds "Telegram Desktop",
 5. a substring with **one typo** (a wrong, missing, extra or swapped letter, for
-   queries of three or more characters): `firfox` finds "Firefox".
+   queries of three or more characters): `fierfox` finds "Firefox".
 
 Matched characters are highlighted. Better matches come first and ties keep
 the input order; with an empty query every row is shown in input order, so
 sort the list the way you want it to appear.
-
-## `--dry-run`
-
-`--dry-run` is the launcher's "print instead of execute" switch. In dmenu mode
-there is nothing to execute, so it makes no difference: the output and the exit
-status are the same. It is safe to leave in test invocations.
 
 ## Writing your own script
 
@@ -199,7 +201,7 @@ followed by demos of nested menus, notes, an emoji picker and fuzzy matching.
 To test a script without a window, put a fake on `NIMLAUNCH_BIN` that reads
 stdin and prints the answer you want, or exits `1` to simulate Esc.
 
-## Hooking scripts into NimLaunch
+## Adding scripts to NimLaunch
 
 Expose a script from the main launcher with a shortcut, then type its group:
 
@@ -213,30 +215,11 @@ run_mode = "spawn"
 ```
 
 `:scripts audio` now opens the audio picker. Use `run_mode = "spawn"` so no
-terminal window appears. See [Groups and Shortcuts](groups-and-shortcuts.md).
+terminal window appears. See [Shortcuts and groups](groups-and-shortcuts.md).
 Scripts also work from a compositor key binding, with no config at all.
 
 ## Example scripts
 
-All scripts live in [`examples/scripts/`](../examples/scripts); installation,
-dependencies and conventions are in [examples/README.md](../examples/README.md).
-
-| Script | Does | Demonstrates |
-|--------|------|--------------|
-| [`nimlaunch_showcase.sh`](../examples/scripts/nimlaunch_showcase.sh) | Guided tour with no dependencies | Helpers, nested menus, free text, confirmation |
-| [`nimlaunch_audio.sh`](../examples/scripts/nimlaunch_audio.sh) | Default audio output (`wpctl` or `pactl`) | Parsing command output |
-| [`nimlaunch_bluetooth.sh`](../examples/scripts/nimlaunch_bluetooth.sh) | Power, connect, disconnect (`bluetoothctl`) | State in labels |
-| [`nimlaunch_clipboard.sh`](../examples/scripts/nimlaunch_clipboard.sh) | History for cliphist or Klipper, clear with confirmation | Backend detection |
-| [`nimlaunch_power.sh`](../examples/scripts/nimlaunch_power.sh) | Lock, suspend, log out, reboot, shut down | Confirmation submenu |
-| [`nimlaunch_steam.sh`](../examples/scripts/nimlaunch_steam.sh) | Installed Steam games with icons | Icon paths |
-| [`nimlaunch_wifi.sh`](../examples/scripts/nimlaunch_wifi.sh) | Networks via `nmcli`, password prompt | Hidden input (`--password`) |
-| [`nimlaunch_windows.sh`](../examples/scripts/nimlaunch_windows.sh) | Window switcher for niri, Hyprland, sway, X11 | Compositor detection |
-| [`nimlaunch_calculator.sh`](../examples/scripts/nimlaunch_calculator.sh) | Calculator with history, copies the result | Menu loop, validation |
-| [`nimlaunch_screenshot.sh`](../examples/scripts/nimlaunch_screenshot.sh) | Area, screen or window capture | Toolchain selection |
-
-## Related Documentation
-
-- [Configuration](configuration.md)
-- [Groups and Shortcuts](groups-and-shortcuts.md)
-- [Themes](themes.md)
-- [Examples](../examples/README.md)
+[`examples/`](../examples/README.md) has ten scripts to use as they are or copy
+from: audio, Bluetooth, calculator, clipboard, power, screenshots, Steam, Wi-Fi,
+window switching and a guided tour.

@@ -7,13 +7,14 @@ you like and edit it; everything here is meant to be read.
 |------|------------|
 | [`nimlaunch.toml`](nimlaunch.toml) | A commented showcase config: URL, shell, file and terminal shortcuts, filter and pass groups, `stay_open`, a custom-theme template, and an entry for every script below |
 | [`scripts/`](scripts) | Ten self-contained dmenu scripts (table below) |
+| [`themes-extra.toml`](themes-extra.toml) | 64 more themes; copy the blocks you like into your config |
 
 ## Install
 
 ```bash
-# Config (back up your own first, this replaces it)
+# Config (keeps a backup of yours as nimlaunch.toml~)
 mkdir -p ~/.config/nimlaunch
-cp examples/nimlaunch.toml ~/.config/nimlaunch/nimlaunch.toml
+cp --backup=simple examples/nimlaunch.toml ~/.config/nimlaunch/nimlaunch.toml
 
 # Scripts
 mkdir -p ~/.config/nimlaunch/scripts
@@ -23,7 +24,7 @@ chmod +x ~/.config/nimlaunch/scripts/*.sh
 
 Then type `:scripts` in NimLaunch for the list, or `:sys`, `:media`, `:svc`.
 `nimlaunch --config examples/nimlaunch.toml --list-themes` checks that the file
-parses without starting the launcher.
+parses without opening the launcher.
 
 The scripts do not depend on the config: run one from a terminal, or bind it
 to a key in your compositor, for example `bash ~/.config/nimlaunch/scripts/nimlaunch_windows.sh`.
