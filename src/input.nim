@@ -2,11 +2,9 @@
 
 import std/strutils
 import sdl3
-import ./[state, app_core, gui, utils]
+import ./[state, line_edit, app_core, gui]
 
 proc executeVimCommand*()
-proc syncVimCommand*()
-proc openVimCommand*(initial: string = "")
 proc closeVimCommand*(restoreInput = false; preserveBuffer = false)
 proc appendTextInput*(txt: string)
 
@@ -36,7 +34,10 @@ proc readClipboardText(primaryFallback = true): string =
   proc consume(raw: cstring): string =
     if raw == nil:
       return ""
-    result = sanitizePastedText($raw)
+    ## A password may start or end with spaces: only drop the line end.
+    result =
+      if ctx.passwordMode: ($raw).strip(chars = {'\r', '\n'})
+      else: sanitizePastedText($raw)
     sdlFree(cast[pointer](raw))
 
   if hasClipboardText():
@@ -58,7 +59,10 @@ when gui.WindowDebug:
   proc handleTextEditing*(ev: Event) =
     if not gui.ownsWindowID(ev.edit.windowID):
       return
-    let preview = if ev.edit.text == nil: "" else: $ev.edit.text
+    let preview =
+      if ctx.passwordMode: "<hidden>"
+      elif ev.edit.text == nil: ""
+      else: $ev.edit.text
     echo "[window-debug] text-editing text=\"", preview,
         "\" start=", ev.edit.start,
         " length=", ev.edit.length,
@@ -72,7 +76,8 @@ when gui.WindowDebug:
     let limit = min(total, 3)
     for i in 0 ..< limit:
       let cand = ev.edit_candidates.candidates[i]
-      sample.add(if cand == nil: "" else: $cand)
+      sample.add(if ctx.passwordMode: "<hidden>"
+                 elif cand == nil: "" else: $cand)
     echo "[window-debug] text-editing-candidates count=",
         ev.edit_candidates.num_candidates,
         " selected=", ev.edit_candidates.selected_candidate,
@@ -86,75 +91,76 @@ proc shouldExitOnFocusLoss*(fs: FocusState): bool =
   let postGain = (now - fs.lastGainMs) > 150
   fs.hadFocus and armed and postGain
 
-proc vimCursor(): int =
-  ## Command-bar cursor clamped to the buffer.
-  ctx.vim.cursor = clamp(ctx.vim.cursor, 0, ctx.vim.buffer.len)
-  ctx.vim.cursor
+type EditResult* = enum
+  erIgnored,     # not an editing key
+  erNone,        # editing key with nothing to do
+  erCursorMoved,
+  erTextChanged
 
-proc vimMoveCursor(pos: int) =
-  ## Move the command-bar cursor without re-running the search.
-  ctx.vim.cursor = pos
-  ctx.inputCursor = ctx.vim.prefix.len + vimCursor()
+proc handleEditKey*(edit: var LineEdit; sym: Keycode; ctrlHeld: bool): EditResult =
+  ## Editing keys shared by the search box and the Vim command bar.
+  template changed(deleted: bool): EditResult =
+    if deleted: erTextChanged else: erNone
 
-proc vimBackspace() =
-  ## Delete the rune before the cursor; an empty bar closes instead.
-  if ctx.vim.buffer.len == 0:
-    closeVimCommand(restoreInput = true, preserveBuffer = false)
-  elif vimCursor() > 0:
-    ctx.vim.cursor = deleteBefore(ctx.vim.buffer, ctx.vim.cursor)
-    syncVimCommand()
-
-proc handleVimCommandKey*(sym: Keycode; ctrlHeld: bool): bool =
-  ## Handle Vim command-line keys. Return true if the key was consumed.
   if ctrlHeld:
     case sym
     of uint32(ord('h')):
-      vimBackspace()
-      return true
+      return changed(edit.deleteBefore())
     of uint32(ord('u')):
-      if vimCursor() > 0:
-        ctx.vim.buffer.delete(0 ..< ctx.vim.cursor)
-        ctx.vim.cursor = 0
-        syncVimCommand()
-      return true
+      return changed(edit.deleteToStart())
     of uint32(ord('w')):
-      if vimCursor() > 0:
-        ctx.vim.cursor = deleteWordBefore(ctx.vim.buffer, ctx.vim.cursor)
-        syncVimCommand()
-      return true
+      return changed(edit.deleteWordBefore())
     of uint32(ord('a')):
-      vimMoveCursor(0)
-      return true
+      edit.cursor = 0
+      return erCursorMoved
     of uint32(ord('e')):
-      vimMoveCursor(ctx.vim.buffer.len)
-      return true
+      edit.cursor = edit.text.len
+      return erCursorMoved
     else:
       discard
   case sym
-  of SDLK_RETURN:
-    executeVimCommand()
-    true
   of SDLK_BACKSPACE:
-    vimBackspace()
-    true
+    changed(edit.deleteBefore())
   of SDLK_DELETE:
-    if vimCursor() < ctx.vim.buffer.len:
-      deleteAfter(ctx.vim.buffer, ctx.vim.cursor)
-      syncVimCommand()
-    true
+    changed(edit.deleteAfter())
   of SDLK_LEFT:
-    vimMoveCursor(prevRunePos(ctx.vim.buffer, vimCursor()))
-    true
+    edit.moveRune(-1)
+    erCursorMoved
   of SDLK_RIGHT:
-    vimMoveCursor(nextRunePos(ctx.vim.buffer, vimCursor()))
-    true
-  of SDLK_ESCAPE:
-    let restore = ctx.vim.buffer.len == 0
-    closeVimCommand(restoreInput = restore, preserveBuffer = true)
-    true
+    edit.moveRune(1)
+    erCursorMoved
   else:
-    ## Printable characters are handled by TextInput; do not block.
-    false
+    erIgnored
+
+proc handleVimCommandKey*(sym: Keycode; ctrlHeld: bool): bool =
+  ## Handle Vim command-line keys. Return true if the key was consumed.
+  ## Backspace on an empty bar closes it.
+  if ctx.vim.line.text.len == 0 and
+      (sym == SDLK_BACKSPACE or (ctrlHeld and sym == uint32(ord('h')))):
+    closeVimCommand(restoreInput = true, preserveBuffer = false)
+    return true
+  case handleEditKey(ctx.vim.line, sym, ctrlHeld)
+  of erTextChanged:
+    syncVimCommand()
+    true
+  of erCursorMoved:
+    ## Moving the cursor does not re-run the search.
+    ctx.input.cursor = ctx.vim.prefix.len + ctx.vim.line.cursor
+    true
+  of erNone:
+    true
+  of erIgnored:
+    case sym
+    of SDLK_RETURN:
+      executeVimCommand()
+      true
+    of SDLK_ESCAPE:
+      let restore = ctx.vim.line.text.len == 0
+      closeVimCommand(restoreInput = restore, preserveBuffer = true)
+      true
+    else:
+      ## Printable characters are handled by TextInput; do not block.
+      false
 
 proc handleVimNormalKey*(sym: Keycode; modState: Keymod): bool =
   ## Handle Vim-mode nav keys when not in command-line. Return true if consumed.
@@ -181,7 +187,8 @@ proc handleVimNormalKey*(sym: Keycode; modState: Keymod): bool =
     true
   of uint32(ord('h')):
     ctx.vim.pendingG = false
-    deleteLastInputChar()
+    if ctx.input.deleteBefore():
+      inputChanged()
     true
   of uint32(ord('l')):
     ctx.vim.pendingG = false
@@ -203,57 +210,24 @@ proc handleVimKey*(sym: Keycode; modState: Keymod): bool =
 proc resetVimState*() =
   ctx.vim = VimCommandState()
 
-proc syncVimCommand*() =
-  ctx.inputText = ctx.vim.prefix & ctx.vim.buffer
-  ctx.inputCursor = ctx.vim.prefix.len + vimCursor()
-  ctx.lastInputChangeMs = gui.nowMs()
-  buildActions()
-
-proc openVimCommand*(initial: string = "") =
-  gui.clearTextComposition()
-  if not ctx.vim.active:
-    ctx.vim.savedInput = ctx.inputText
-    ctx.vim.savedSelectedIndex = ctx.selectedIndex
-    ctx.vim.savedViewOffset = ctx.viewOffset
-    ctx.vim.restorePending = true
-  if initial.len > 0 and (initial[0] == ':' or initial[0] == '!'):
-    ctx.vim.prefix = initial[0 .. 0]
-    if initial.len > 1:
-      ctx.vim.buffer = initial[1 .. ^1]
-    else:
-      ctx.vim.buffer.setLen(0)
-  else:
-    ctx.vim.prefix = ""
-    if initial.len == 0 and ctx.vim.lastSearch.len > 0:
-      ctx.vim.buffer = ctx.vim.lastSearch
-    else:
-      ctx.vim.buffer = initial
-  ctx.vim.cursor = ctx.vim.buffer.len
-  ctx.vim.active = true
-  ctx.vim.pendingG = false
-  syncVimCommand()
-
 proc closeVimCommand*(restoreInput = false; preserveBuffer = false) =
   gui.clearTextComposition()
   let savedInput = ctx.vim.savedInput
   let savedSelected = ctx.vim.savedSelectedIndex
   let savedOffset = ctx.vim.savedViewOffset
-  let savedBuffer = ctx.vim.prefix & ctx.vim.buffer
+  let savedBuffer = ctx.vim.prefix & ctx.vim.line.text
   if savedBuffer.len == 0:
     ctx.vim.lastSearch = ""
   elif preserveBuffer and (savedBuffer[0] != ':' and savedBuffer[0] != '!'):
     ctx.vim.lastSearch = savedBuffer
-  ctx.vim.buffer.setLen(0)
-  ctx.vim.cursor = 0
+  ctx.vim.line = LineEdit()
   ctx.vim.prefix = ""
   ctx.vim.active = false
   ctx.vim.pendingG = false
 
   if restoreInput and ctx.vim.restorePending:
-    ctx.inputText = savedInput
-    ctx.inputCursor = savedInput.len
-    ctx.lastInputChangeMs = gui.nowMs()
-    buildActions()
+    ctx.input = LineEdit(text: savedInput, cursor: savedInput.len)
+    inputChanged()
 
     if ctx.actions.len > 0:
       let clampedSel = max(0, min(savedSelected, ctx.actions.len - 1))
@@ -276,27 +250,34 @@ proc closeVimCommand*(restoreInput = false; preserveBuffer = false) =
   ctx.vim.restorePending = false
 
 proc executeVimCommand*() =
+  ## Run the selected row. The list already follows the bar's text, so it is
+  ## not rebuilt: that would throw away the row picked with the arrow keys.
   gui.clearTextComposition()
-  let trimmed = (ctx.vim.prefix & ctx.vim.buffer).strip()
+  if ctx.passwordMode:
+    ## Exactly as typed, spaces included; an empty bar stays open.
+    discard acceptTypedText()
+    return
+  if ctx.selectedIndex in 0..<ctx.actions.len and
+      (confirming() or ctx.actions[ctx.selectedIndex].kind == akCommand):
+    activateCurrentSelection() # these rows keep the bar open
+    return
+  let trimmed = (ctx.vim.prefix & ctx.vim.line.text).strip()
   closeVimCommand(preserveBuffer = false)
   if trimmed.len == 0:
     return
-  ctx.inputText = trimmed
-  ctx.inputCursor = trimmed.len
-  ctx.lastInputChangeMs = gui.nowMs()
-  buildActions()
-  if trimmed.len == 0 or (trimmed[0] != ':' and trimmed[0] != '!'):
+  ctx.input = LineEdit(text: trimmed, cursor: trimmed.len)
+  if trimmed[0] != ':' and trimmed[0] != '!':
     ctx.vim.lastSearch = trimmed
-  if ctx.actions.len > 0:
-    activateCurrentSelection()
+  activateCurrentSelection()
 
 proc appendTextInput*(txt: string) =
   if txt.len == 0: return
   if ctx.config.vimMode and ctx.vim.active:
-    ctx.vim.cursor = insertAt(ctx.vim.buffer, vimCursor(), txt)
+    ctx.vim.line.insert(txt)
     syncVimCommand()
   else:
-    insertInputText(txt)
+    ctx.input.insert(txt)
+    inputChanged()
 
 proc handleWindowEvent*(ev: Event; focus: var FocusState): bool =
   ## Handle window lifecycle/resize events and report whether a redraw is needed.
@@ -376,7 +357,8 @@ proc handleNavigationKey(sym: Keycode; modState: Keymod): bool =
     false
 
 proc handleKeyDown*(ev: Event; focus: var FocusState): bool =
-  let sym = ev.key.key
+  ## Keypad Enter is Enter in every mode.
+  let sym = if ev.key.key == SDLK_KP_ENTER: SDLK_RETURN else: ev.key.key
   let modState = ev.key.`mod`
   let ctrlHeld = (modState and KMOD_CTRL) != 0
   let shiftHeld = (modState and KMOD_SHIFT) != 0
@@ -393,34 +375,19 @@ proc handleKeyDown*(ev: Event; focus: var FocusState): bool =
     handled = handleVimKey(sym, modState)
     if not handled:
       handled = handleNavigationKey(sym, modState)
-  elif ctrlHeld and sym in [uint32(ord('u')), uint32(ord('h')), uint32(ord('w')),
-      uint32(ord('a')), uint32(ord('e'))]:
-    case char(sym)
-    of 'u': deleteInputToStart()
-    of 'h': deleteLastInputChar()
-    of 'w': deleteInputWord()
-    of 'a': setInputCursor(atEnd = false)
-    else: setInputCursor(atEnd = true)
-    handled = true
   else:
-    case sym
-    of SDLK_ESCAPE:
-      ctx.shouldExit = true
+    case handleEditKey(ctx.input, sym, ctrlHeld)
+    of erTextChanged:
+      inputChanged()
       handled = true
-    of SDLK_BACKSPACE:
-      deleteLastInputChar()
+    of erCursorMoved, erNone:
       handled = true
-    of SDLK_DELETE:
-      deleteInputCharAfter()
-      handled = true
-    of SDLK_LEFT:
-      moveInputCursor(-1)
-      handled = true
-    of SDLK_RIGHT:
-      moveInputCursor(1)
-      handled = true
-    else:
-      handled = handleNavigationKey(sym, modState)
+    of erIgnored:
+      if sym == SDLK_ESCAPE:
+        ctx.shouldExit = true
+        handled = true
+      else:
+        handled = handleNavigationKey(sym, modState)
 
   handled
 
@@ -471,7 +438,8 @@ proc handleMouseButton*(ev: Event): bool =
   let row = gui.rowAt(ev.button.x, ev.button.y)
   if row < 0:
     return false
-  if row == ctx.selectedIndex or ev.button.clicks >= 2:
+  ## A double-click that opened a confirmation must not also hit "Yes".
+  if row == ctx.selectedIndex or (ev.button.clicks >= 2 and not confirming()):
     selectIndex(row)
     activateCurrentSelection()
   else:

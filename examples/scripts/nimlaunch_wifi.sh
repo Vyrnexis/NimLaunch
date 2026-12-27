@@ -4,10 +4,9 @@
 # Lists nearby networks with signal strength and security, strongest first, and
 # connects to the one you pick. Saved networks connect straight away; the
 # connected one disconnects. For a new secured network the script asks for the
-# password in a second NimLaunch prompt: type it and press Shift+Enter, which
-# returns exactly what you typed (see docs/dmenu.md, "Free text"). The password
-# is visible while you type it, and nmcli receives it as an argument, so use
-# this on a machine you trust. Rows also rescan and toggle the Wi-Fi radio.
+# password in a second NimLaunch prompt, which hides what you type (see
+# docs/dmenu.md, "Free text"). nmcli receives the password as an argument, so
+# use this on a machine you trust. Rows also rescan and toggle the Wi-Fi radio.
 #
 # Dependencies: nimlaunch, nmcli (NetworkManager). Optional: notify-send.
 # Note: a saved network is recognised by a connection named like its SSID,
@@ -92,13 +91,11 @@ parse_nmcli_record() {
   nmcli_fields+=("$field")
 }
 
-# Asks for a password with a free-text prompt; prints it, fails when cancelled.
-# The single row only carries the instruction: Shift+Enter returns what you
-# typed, a plain Enter would pick the row itself and is treated as cancel.
+# Asks for a password with hidden input; prints it, fails when cancelled.
 prompt_password() {
-  local hint="Type the password, then press Shift+Enter" text
-  text="$(item "$hint" dialog-password | "$NIMLAUNCH_BIN" --dmenu -p "Password for $1:")" || return 1
-  [[ -n "$text" && "$text" != "$hint" ]] || return 1
+  local text
+  text="$("$NIMLAUNCH_BIN" --dmenu --password -p "Password for $1:" </dev/null)" || return 1
+  [[ -n "$text" ]] || return 1
   printf '%s' "$text"
 }
 

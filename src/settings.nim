@@ -1,6 +1,6 @@
 ## settings.nim — config and theme loading for NimLaunch.
 
-import std/[os, strutils, math, options, tables, syncio, algorithm]
+import std/[os, strutils, math, options, tables, syncio, algorithm, sequtils]
 import parsetoml as toml
 import ./[state as st, gui, utils, paths, themes]
 
@@ -53,10 +53,9 @@ proc applyThemeAndColors*(cfg: var Config; name: string; doNotify = true;
 
 ## Persist the selected theme separately from user-authored configuration.
 proc saveLastTheme*(): bool =
-  let path = cacheDir() / "theme"
+  let path = stateDir() / "theme"
   try:
-    createDir(path.parentDir)
-    writeFile(path, ctx.config.themeName & "\n")
+    writeFileAtomic(path, ctx.config.themeName & "\n")
     true
   except IOError, OSError:
     let e = getCurrentException()
@@ -99,15 +98,18 @@ proc loadShortcutsSection(tbl: toml.TomlValueRef; cfgPath: string) =
     let scTbl = scVal.getTable()
     let prefixRaw = scTbl.getOrDefault("prefix").getStr("")
     var prefix = normalizePrefix(prefixRaw)
-    let base = scTbl.getOrDefault("base").getStr("").strip()
+    ## A trailing space is meaningful: it separates `base` from an appended query.
+    let base = scTbl.getOrDefault("base").getStr("").strip(trailing = false)
+        .strip(leading = false, chars = {'\t', '\r', '\n'})
     let label = scTbl.getOrDefault("label").getStr("").strip(chars = {'\t',
         '\r', '\n'})
     let modeStr = scTbl.getOrDefault("mode").getStr("url").toLowerAscii
     let group = scTbl.getOrDefault("group").getStr("").strip().toLowerAscii
     let runModeStr = scTbl.getOrDefault("run_mode").getStr("").strip().toLowerAscii
     let stayOpen = scTbl.getOrDefault("stay_open").getBool(false)
+    let confirm = scTbl.getOrDefault("confirm").getBool(false)
 
-    if base.len == 0:
+    if base.strip().len == 0:
       continue
     if group.len > 0:
       prefix.setLen(0)
@@ -132,7 +134,8 @@ proc loadShortcutsSection(tbl: toml.TomlValueRef; cfgPath: string) =
                               mode: mode,
                               group: group,
                               runMode: runMode,
-                              stayOpen: stayOpen)
+                              stayOpen: stayOpen,
+                              confirm: confirm)
 
 proc parseGroupQueryMode(modeStr: string): GroupQueryMode =
   case modeStr
@@ -157,7 +160,7 @@ proc ensureGroupDefaults() =
     if not ctx.groupQueryModes.hasKey(sc.group):
       ctx.groupQueryModes[sc.group] = gqmFilter
 
-const BuiltinKeywords = ["s", "c", "t", "r"]
+const BuiltinKeywords = BuiltinCommands.mapIt(it[0])
 
 proc nameConflicts*(): seq[string] =
   ## Describe groups and shortcut prefixes that a built-in command or a
@@ -227,6 +230,15 @@ proc initLauncherConfig*() =
     ctx.config.displayIndex = sec.getOrDefault("display").getInt(
         ctx.config.displayIndex)
     ctx.config.opacity = sec.getOrDefault("opacity").getFloat(ctx.config.opacity)
+    ctx.config.appId = sec.getOrDefault("app_id").getStr(ctx.config.appId)
+    ctx.config.layerShell = sec.getOrDefault("layer_shell").getBool(
+        ctx.config.layerShell)
+    let driver = sec.getOrDefault("video_driver").getStr("").strip().toLowerAscii
+    if driver in ["", "x11", "wayland"]:
+      ctx.config.videoDriver = driver
+    else:
+      stderr.writeLine "NimLaunch warning: ignoring invalid [window] video_driver \"" &
+          driver & "\" in " & cfgPath
 
   ## font
   withSection(tbl, "font", cfgPath):
@@ -288,7 +300,7 @@ proc initLauncherConfig*() =
 
   ## Active theme: the name saved by `:t` (case-insensitive), else the first theme.
   var lastName = ""
-  let savedThemePath = cacheDir() / "theme"
+  let savedThemePath = stateReadPath("theme")
   if fileExists(savedThemePath):
     try:
       let savedName = readFile(savedThemePath).strip()
@@ -306,14 +318,19 @@ proc initLauncherConfig*() =
         break
   if pickedIndex < 0:
     pickedIndex = 0
+    ## Most likely one of the themes that is no longer built in.
+    if lastName.len > 0:
+      stderr.writeLine "NimLaunch warning: saved theme \"" & lastName &
+          "\" not found, using \"" & ctx.themeList[0].name &
+          "\". Removed themes can be copied from examples/themes-extra.toml."
 
   let chosen = ctx.themeList[pickedIndex].name
   ctx.config.themeName = chosen
   if baseMatchFgColorHex.len == 0:
     baseMatchFgColorHex = ctx.config.matchFgColorHex
+  ## Startup never writes the theme file: a config that lacks the saved theme
+  ## (another `--config`) must not overwrite the user's choice.
   applyTheme(ctx.config, chosen)
-  if configValid and chosen != lastName:
-    discard saveLastTheme()
 
   ## guard rails for ctx.config values that affect layout/search limits
   ctx.config.winWidth = clamp(ctx.config.winWidth, 200, 4000)

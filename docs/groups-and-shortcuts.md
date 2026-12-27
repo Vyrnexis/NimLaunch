@@ -1,143 +1,105 @@
-# Groups and Shortcuts
+# Shortcuts and groups
 
-NimLaunch supports two related configuration concepts for organizing commands:
+A **shortcut** runs a web search, command or file from a short prefix: `:g rust`.
+A **group** collects shortcuts in one menu: `:sys` lists lock, suspend, reboot and
+so on. Both live in `~/.config/nimlaunch/nimlaunch.toml`.
 
-- **Shortcuts**: Actions triggered by a prefix or by selecting a grouped entry.
-- **Groups**: Named collections used to organize shortcuts.
+- [Your first shortcut](#your-first-shortcut)
+- [Shortcut fields](#shortcut-fields)
+- [Using the typed text](#using-the-typed-text)
+- [Groups](#groups)
+- [Confirmation](#confirmation)
+- [Finding commands](#finding-commands)
 
-These are declared in
-`${XDG_CONFIG_HOME:-~/.config}/nimlaunch/nimlaunch.toml`.
-
-## Shortcut Fields
+## Your first shortcut
 
 ```toml
 [[shortcuts]]
-prefix = ":g"
-label  = "Search Google: "
-base   = "https://www.google.com/search?q={query}"
-mode   = "url"
+prefix = "gh"
+label  = "Search GitHub: "
+base   = "https://github.com/search?q={query}"
 ```
 
-| Field | Default | Meaning |
-| ----- | ------- | ------- |
-| `prefix` | | Trigger typed after `:`. Leading/trailing `:` are optional and case is ignored, so `":g"`, `"g"`, `"g:"` and `"G"` are the same. Ignored when `group` is set |
-| `group` | | Attach the shortcut to a group instead of giving it its own prefix |
-| `label` | | Text shown in the results list |
-| `base` | required | URL, shell command or path, with an optional `{query}` placeholder |
-| `mode` | `"url"` | `"url"`, `"shell"` or `"file"`; any other value means `url` |
-| `run_mode` | `"terminal"` | Shell mode only: `"terminal"` runs in your terminal, `"spawn"` runs in the background with no terminal |
-| `stay_open` | `false` | Keep NimLaunch open after the action succeeds (any mode) |
-
-A shortcut needs `base` and either a `prefix` or a `group`; otherwise it is
-skipped. The built-in prefixes `s`, `c`, `t` and `r` always win
-over a shortcut or group with the same name, and a shortcut prefix wins over a
-group of the same name. NimLaunch prints a warning on stderr for each such
-unreachable name at startup.
-
-## Prefix Shortcuts
+Reopen NimLaunch and type `:gh nim launcher`. Two more, a command and a folder:
 
 ```toml
 [[shortcuts]]
-prefix = ":w"
-label  = "Search Wiki: "
-base   = "https://en.wikipedia.org/wiki/Special:Search?search={query}"
-mode   = "url"
-```
+prefix = "ssh"
+label  = "SSH to: "
+base   = "ssh {query}"
+mode   = "shell"
 
-Usage: `:w nim language`
-
-### The `{query}` placeholder
-
-Text after the prefix replaces every `{query}` in `base`. If `base` has no
-placeholder, the query is appended to the end, so end `base` with any needed
-separator. How the query is inserted depends on `mode`:
-
-| Mode | Query inserted as |
-| ---- | ----------------- |
-| `url` | URL-encoded |
-| `shell` | Shell-quoted for you (do not add quotes around `{query}`) |
-| `file` | Raw text; `~` is expanded afterwards |
-
-## Shortcut Modes
-
-### URL
-Opens the URL with your default handler.
-
-```toml
 [[shortcuts]]
-prefix = ":y"
-label  = "Search YouTube: "
-base   = "https://www.youtube.com/results?search_query={query}"
-mode   = "url"
-```
-
-### Shell
-Runs `base` as a shell command. With `run_mode = "terminal"` (default) it opens
-in your terminal; with `run_mode = "spawn"` it runs in the background.
-
-```toml
-[[shortcuts]]
-prefix   = ":term"
-label    = "Open btop: "
-base     = "btop"
-mode     = "shell"
-run_mode = "terminal"
-```
-
-### File
-Opens a file or directory with the default handler. The path must exist after
-`~` expansion, otherwise NimLaunch shows "Not found" and stays open.
-
-```toml
-[[shortcuts]]
-prefix = ":docs"
-label  = "Open Docs: "
+prefix = "docs"
+label  = "Open Documents: "
 base   = "~/Documents/{query}"
 mode   = "file"
 ```
 
+## Shortcut fields
+
+| Field | Default | Meaning |
+| ----- | ------- | ------- |
+| `base` | required | The URL, command or path |
+| `prefix` | | What you type after `:`. Case and surrounding colons do not matter: `gh` and `":gh"` are the same |
+| `group` | | Put the shortcut in this [group](#groups) instead; `prefix` is then ignored |
+| `label` | | Text shown in the list |
+| `mode` | `"url"` | `"url"`, `"shell"` or `"file"` |
+| `run_mode` | `"terminal"` | Shell only: `"terminal"` opens your terminal, `"spawn"` runs in the background |
+| `stay_open` | `false` | Keep NimLaunch open afterwards, for example for volume steps |
+| `confirm` | `false` | [Ask first](#confirmation) |
+
+Every shortcut needs `base` and either `prefix` or `group`; otherwise it is
+skipped.
+
+**Modes:** `url` opens your browser or whichever app handles the address. `shell`
+runs a command. `file` opens a file or folder in its default app; if it does not
+exist, NimLaunch says "Not found" and stays open.
+
+**Names that are taken:** `s`, `c`, `t` and `r` are built in, and a shortcut
+prefix wins over a group of the same name. NimLaunch prints a warning in the
+terminal for each clash.
+
+## Using the typed text
+
+`{query}` in `base` is replaced by what you type after the prefix. How it is
+inserted depends on the mode:
+
+| Mode | Inserted as |
+| ---- | ----------- |
+| `url` | URL-encoded, with spaces as `%20` |
+| `shell` | Quoted for the shell, so do not add your own quotes |
+| `file` | As typed; `~` works |
+
+Without `{query}`, the text is added to the end of `base`. If the command needs a
+space before it, end `base` with one.
 
 ## Groups
 
-A group is a named menu of shortcuts reached with one prefix (`:sys`). Give a
-shortcut a `group` and it joins that group; its own `prefix` is ignored. Group
-names are lowercased.
-
-Groups referenced by shortcuts are created automatically with the default
-`filter` behavior. A `[[groups]]` block is only needed to set
-`query_mode = "pass"`.
+Give shortcuts the same `group` and they form a menu. No other setup is needed:
 
 ```toml
 [[shortcuts]]
-group     = "sys"
-label     = "Lock"
-base      = "loginctl lock-session"
-mode      = "shell"
-run_mode  = "spawn"
-stay_open = false
+group    = "sys"
+label    = "Lock"
+base     = "loginctl lock-session"
+mode     = "shell"
+run_mode = "spawn"
+
+[[shortcuts]]
+group    = "sys"
+label    = "Suspend"
+base     = "systemctl suspend"
+mode     = "shell"
+run_mode = "spawn"
 ```
 
-Usage: `:sys lock`. A shortcut prefix with the same name as a group wins over the
-group.
+`:sys` lists both, and `:sys lo` narrows the list to Lock.
 
-## Group Query Modes
+### Groups that take text
 
-| `query_mode` | Typed text after the group name |
-| ------------ | -------------------------------- |
-| `filter` (default) | Filters the group's entries by label (fuzzy). `{query}` is replaced with empty text when you run an entry |
-| `pass` | Is not used for filtering; it is substituted into every entry's `{query}`. Also accepted as `passthrough` or `pass-through` |
-
-### filter
-
-`:sys re` narrows the list to entries matching "re" (such as Reboot). Use this
-for a fixed set of actions. An entry without a `label` is matched and shown by
-its `base`.
-
-### pass
-
-Every entry is shown with the query applied, and nothing is shown until you
-type a query. Use it when the typed text is an argument. Declare the group
-explicitly:
+By default, text after the group name filters the list. With
+`query_mode = "pass"` it is given to the entries instead, as `{query}`:
 
 ```toml
 [[groups]]
@@ -146,22 +108,49 @@ query_mode = "pass"
 
 [[shortcuts]]
 group = "svc"
-label = "systemctl status: "
+label = "Status: "
 base  = "systemctl status {query}"
 mode  = "shell"
 
 [[shortcuts]]
 group = "svc"
-label = "systemctl cat: "
-base  = "systemctl cat {query}"
+label = "Log: "
+base  = "journalctl -u {query} -b"
 mode  = "shell"
 ```
 
-Usage: `:svc ssh` lists both entries; choosing the first runs
-`systemctl status ssh` in your terminal.
+`:svc sshd` lists both actions, ready to run for `sshd`. The list is empty until
+you type something.
 
-## Related Documentation
+## Confirmation
 
-- [Themes](themes.md)
-- [Configuration](configuration.md)
-- [Dmenu Mode](dmenu.md)
+`confirm = true` protects commands you do not want to run by accident:
+
+```toml
+[[shortcuts]]
+group    = "sys"
+label    = "Shutdown"
+base     = "systemctl poweroff"
+mode     = "shell"
+run_mode = "spawn"
+confirm  = true
+```
+
+Choosing it shows `Cancel`, already selected, and `Yes: Shutdown`. Cancel returns
+to the row you came from. The default config does this for Shutdown, Reboot and
+Logout.
+
+## Finding commands
+
+**Type `:`** to list the built-in commands, your shortcuts and your groups. `:sy`
+finds commands that start with those letters and `:theme` searches the
+descriptions. Enter fills in the selected command.
+
+**Or search for the label.** Three characters are enough: `reboot` shows
+`Reboot · :sys` among the apps. The text must appear in the label as you typed
+it, and matching apps come first. Only shortcuts that need no text are listed,
+which means:
+
+- they have a `label`,
+- `base` has no `{query}` and does not end in a space or `=`, and
+- they are not in a `pass` group.

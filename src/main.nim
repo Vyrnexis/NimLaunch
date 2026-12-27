@@ -1,6 +1,7 @@
-import std/[os, strutils, syncio]
+import std/[os, strutils, syncio, terminal]
 import sdl3
-import ./[state, app_core, gui, utils, settings, search, input, apps_cache]
+import ./[state, app_core, actions, single_instance, gui, settings, search, input,
+           apps_cache, usage]
 
 proc nimbleVersion(): string {.compileTime.} =
   ## Read `version = "x.y.z"` from NimLaunch.nimble at compile time.
@@ -23,10 +24,10 @@ Options:
   -p, --prompt TEXT  Override the prompt in --dmenu mode
       --dmenu         Select an item read from standard input
       --index         With --dmenu, print the 0-based input line index
+      --password      With --dmenu, type a hidden value and print it
   -i                  Accepted for dmenu/rofi compatibility (no effect)
       --dry-run       Print the selected raw action without executing it
       --list-themes   Print configured theme names and exit
-      --verbose       Print runtime metrics on shutdown
   -v, --version       Print the version and exit
   -h, --help          Show this help text and exit"""
 
@@ -45,12 +46,12 @@ proc configureStartupMode() =
       ctx.listThemesMode = true
     elif arg == "--dry-run":
       ctx.dryRunMode = true
-    elif arg == "--verbose":
-      ctx.verboseMode = true
     elif arg == "--dmenu":
       ctx.dmenuMode = true
     elif arg == "--index":
       ctx.dmenuIndexMode = true
+    elif arg == "--password":
+      ctx.passwordMode = true
     elif arg == "-i":
       discard # matching is already case-insensitive
     elif arg == "--prompt" or arg == "-p":
@@ -73,25 +74,28 @@ proc configureStartupMode() =
     quit "Error: --prompt can only be used with --dmenu."
   if ctx.dmenuIndexMode and not ctx.dmenuMode:
     quit "Error: --index can only be used with --dmenu."
+  if ctx.passwordMode and not ctx.dmenuMode:
+    quit "Error: --password can only be used with --dmenu."
+  if ctx.passwordMode and ctx.dmenuIndexMode:
+    quit "Error: --password cannot be used with --index."
 
 # Read non-empty dmenu entries and their Rofi row options.
 proc loadDmenuInput() =
-  let raw = stdin.readAll()
-  ctx.dmenuItems.setLen(0)
-  for line in raw.splitLines():
-    var item = line
-    if item.len > 0 and item[^1] == '\r':
-      item.setLen(item.len - 1)
-    if item.len > 0:
-      ctx.dmenuItems.add parseDmenuLine(item)
+  if ctx.passwordMode:
+    ## Rows are unused. A pipe is still drained so its writer does not fail,
+    ## but a terminal would leave us waiting for Ctrl+D.
+    if not isatty(stdin):
+      discard stdin.readAll()
+    return
+  ctx.dmenuItems = parseDmenuInput(stdin.readAll())
 
-## True while an s: query is waiting for its debounce delay to elapse.
+## True while a :s query is waiting for its debounce delay to elapse.
 proc searchBuildPending(): bool =
-  let (cmd, rest, _, _) = parseCommand(ctx.inputText)
-  cmd == ckSearch and rest.len >= 2 and lastSearchBuildMs < ctx.lastInputChangeMs
+  let parsed = parseCommand(ctx.input.text)
+  parsed.kind == ckSearch and parsed.rest.len >= 2 and lastSearchBuildMs < ctx.lastInputChangeMs
 
 proc processSearchDebounce(): bool =
-  ## Debounce wake-up: if we're in s: search, rebuild after idle.
+  ## Debounce wake-up: if we're in :s search, rebuild after idle.
   let now = gui.nowMs()
   if searchBuildPending() and now - ctx.lastInputChangeMs >= SearchDebounceMs:
     lastSearchBuildMs = now
@@ -107,7 +111,6 @@ proc nextWaitTimeoutMs(): int32 =
   int32(clamp(deadline - gui.nowMs(), 1'i64, MaxWaitMs))
 
 proc main*() =
-  let startupTimeMs = gui.nowMs()
   configureStartupMode()
 
   if not ctx.dmenuMode and not ctx.listThemesMode and not ensureSingleInstance():
@@ -127,11 +130,13 @@ proc main*() =
     loadDmenuInput()
   else:
     loadApplications()
-    loadRecent()
     loadUsage()
   buildActions()
 
   resetVimState()
+  ## Vim normal mode would swallow the first characters unseen behind the mask.
+  if ctx.passwordMode and ctx.config.vimMode:
+    openVimCommand("")
 
   gui.initGui()
   updateParsedColors(ctx.config)
@@ -181,6 +186,8 @@ proc main*() =
         discard
       haveEvent = pollEvent(ev)
 
+    if gui.dismissed():
+      ctx.shouldExit = true
     if ctx.shouldExit: break
 
     ## Run every check each wake-up so a worker event is never left unpolled.
@@ -199,17 +206,9 @@ proc main*() =
 
   stopSearchWorker()
 
-  if ctx.verboseMode:
-    let uptimeMs = gui.nowMs() - startupTimeMs
-    stderr.writeLine "NimLaunch shutting down."
-    stderr.writeLine "  Uptime: " & $uptimeMs & " ms"
-    stderr.writeLine "  Apps parsed: " & $ctx.allApps.len
-    stderr.writeLine "  Icons cached: " & $getIconCacheSize()
-
   gui.shutdownGui()
   if ctx.dmenuMode:
     if ctx.dmenuAccepted:
-      if not ctx.dmenuDryRunAccepted:
-        stdout.write(ctx.dmenuOutput & "\n")
+      stdout.write(ctx.dmenuOutput & "\n")
       quit 0
     quit 1

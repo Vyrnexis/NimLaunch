@@ -9,10 +9,27 @@ proc whichExists*(name: string): bool =
   if name.contains('/'): return fileExists(name)
   findExe(name).len > 0
 
+proc isTerminalEditor*(exe: string; args: seq[string]): bool =
+  ## Editors that draw in the terminal and so are invisible without one.
+  case exe.extractFilename
+  of "vi", "vim", "nvim", "nano", "micro", "hx", "helix", "kak", "ne", "joe":
+    true
+  of "emacs":
+    "-nw" in args
+  else:
+    false
+
+proc spawnInTerminal*(args: seq[string]; workingDir = ""): bool
+
 proc tryStart(candidates: seq[(string, seq[string])]): bool =
   ## Attempt to start each (exe, args) pair; return true on first success.
+  ## Terminal editors are started inside the user's terminal.
   for (exe, args) in candidates:
     if exe.len == 0: continue
+    if isTerminalEditor(exe, args):
+      if spawnInTerminal(@[exe] & args):
+        return true
+      continue
     try:
       discard startProcess(exe, args = args, options = {poDaemon,
           poParentStreams})
@@ -21,6 +38,11 @@ proc tryStart(candidates: seq[(string, seq[string])]): bool =
       discard
   false
 
+proc openWithSystem(target: string): bool =
+  ## Hand a path or URL to the desktop's default handler.
+  tryStart(@[(findExe("xdg-open"), @[target]),
+             (findExe("gio"), @["open", target])])
+
 proc openPathWithFallback*(path: string): bool =
   ## Open a file or directory with its default handler, then try common editors.
   let absPath = absolutePath(path.expandTilde())
@@ -28,8 +50,7 @@ proc openPathWithFallback*(path: string): bool =
     return false
 
   ## Preferred system openers
-  if tryStart(@[(findExe("xdg-open"), @[absPath]),
-               (findExe("gio"), @["open", absPath])]):
+  if openWithSystem(absPath):
     return true
   if dirExists(absPath):
     return false
@@ -206,11 +227,7 @@ proc spawnProcess*(exe: string; args: openArray[string]; workingDir = ""): bool 
     false
 
 proc openUrl*(url: string): bool =
-  ## Open *url* via xdg-open (no shell involved). Log failures for diagnosis.
-  try:
-    discard startProcess("/usr/bin/env", args = @["xdg-open", url],
-                         options = {poDaemon, poParentStreams})
-    true
-  except CatchableError as e:
-    stderr.writeLine "openUrl failed: " & url & " (" & $e.name & "): " & e.msg
-    false
+  ## Open *url* with xdg-open or gio (no shell involved).
+  result = openWithSystem(url)
+  if not result:
+    stderr.writeLine "openUrl failed: no working xdg-open or gio for " & url

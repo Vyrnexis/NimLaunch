@@ -1,4 +1,4 @@
-import std/[unittest, os, strutils]
+import std/[unittest, os]
 import ../src/icon_resolver
 
 const

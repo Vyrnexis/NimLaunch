@@ -5,19 +5,23 @@ import sdl3
 import ./paths
 
 const
-  SearchDebounceMs* = 240 # debounce for s: while typing (unified)
-  SearchFdCap* = 800      # cap external search results from fd/locate
+  SearchDebounceMs* = 240 # debounce for :s while typing (unified)
+  SearchFdCap* = 4000     # cap external search results from fd/locate
   SearchCacheMax* = 6     # keep a small cache of recent queries
 
 static:
   doAssert SearchCacheMax > 0
 
+type
+  SearchHits* = object
+    paths*: seq[string]
+    capped*: bool ## the finder stopped at SearchFdCap, so matches are missing
+
 var
   lastSearchBuildMs* = 0'i64            ## idle-loop guard to rebuild after debounce
-  lastSearchQuery* = ""                 ## cache key for s: queries
-  lastSearchResults*: seq[string] = @[] ## cached paths for narrowing queries
-  searchCache*: OrderedTable[string, seq[string]] = initOrderedTable[string,
-      seq[string]]()
+  lastSearchQuery* = ""                 ## cache key for :s queries
+  lastSearchHits*: SearchHits            ## its result, for narrowing longer queries
+  searchCache*: OrderedTable[string, SearchHits]
 
 type
   SearchRequest = object
@@ -27,7 +31,7 @@ type
   SearchResponse* = object
     generation*: int
     query*: string
-    paths*: seq[string]
+    hits*: SearchHits
     complete*: bool ## false when the scan was cancelled before finishing
 
 var
@@ -43,12 +47,12 @@ var
 
 initLock(finderLock)
 
-proc cacheSearchResults*(query: string; results: seq[string]) =
+proc cacheSearchResults*(query: string; hits: SearchHits) =
   if query.len == 0:
     return
   if searchCache.hasKey(query):
     searchCache.del(query)
-  searchCache[query] = results
+  searchCache[query] = hits
   if searchCache.len > SearchCacheMax:
     var oldestKey = ""
     for key in searchCache.keys:
@@ -57,9 +61,9 @@ proc cacheSearchResults*(query: string; results: seq[string]) =
     if oldestKey.len > 0:
       searchCache.del(oldestKey)
 
-proc getCachedSearchResults*(query: string; results: var seq[string]): bool =
+proc getCachedSearchResults*(query: string; hits: var SearchHits): bool =
   if searchCache.hasKey(query):
-    results = searchCache[query]
+    hits = searchCache[query]
     return true
   false
 
@@ -79,12 +83,13 @@ proc searchCancelled(generation: int): bool =
   generation > 0 and (searchStopping.load() or
       latestRequestedGeneration.load() > generation)
 
-## Run an external finder, appending existing files to `results` (capped at SearchFdCap).
+## Run an external finder, appending existing files and directories to `hits`
+## (capped at SearchFdCap, without the trailing "/" that fd puts on directories).
 ## Returns true when the search is finished: the finder succeeded or was cancelled
-## (`results` keeps whatever was collected). On failure it warns, clears `results`
+## (`hits` keeps whatever was collected). On failure it warns, clears `hits`
 ## and returns false so the caller can try the next strategy.
 proc runFinder(exe: string; args: seq[string]; label: string; generation: int;
-    results: var seq[string]): bool =
+    hits: var SearchHits): bool =
   let p = startProcess(exe, args = args, options = {poUsePath, poStdErrToStdOut})
   defer: close(p)
   withLock finderLock:
@@ -96,13 +101,21 @@ proc runFinder(exe: string; args: seq[string]; label: string; generation: int;
       finderPid = 0
   defer: unregister() # runs before close(p), also when an exception escapes
   var line = ""
+  var lineCount = 0
   var diagnostics: seq[string] = @[]
   while not searchCancelled(generation) and p.outputStream.readLine(line):
-    if line.len > 0 and results.len < SearchFdCap and fileExists(line):
-      results.add(line)
+    inc lineCount
+    ## Callers take the file name of a path, which is empty after a final "/".
+    if line.len > 1 and line[^1] == '/':
+      line.setLen(line.len - 1)
+    if line.len > 0 and hits.paths.len < SearchFdCap and
+        (fileExists(line) or dirExists(line)):
+      hits.paths.add(line)
     elif line.len > 0 and diagnostics.len < 8:
       diagnostics.add(line)
   unregister()
+  ## Lines, not kept paths: broken links and stale entries count for the finder.
+  hits.capped = lineCount >= SearchFdCap
   if searchCancelled(generation):
     terminate(p)
     discard p.waitForExit()
@@ -111,7 +124,7 @@ proc runFinder(exe: string; args: seq[string]; label: string; generation: int;
     return true
   for message in diagnostics:
     stderr.writeLine label & " warning: " & message
-  results.setLen(0)
+  hits = SearchHits()
 
 var
   fdExe {.threadvar.}, locateExe {.threadvar.}: string
@@ -125,15 +138,22 @@ proc fileSearchAvailable*(): bool =
     fileSearchChecked = true
   fdExe.len > 0 or locateExe.len > 0
 
-## Search for files with `fd`, else `locate -i` (DB backed, may be stale).
+## Search for files and folders whose name contains `query`, with `fd`, else
+## `locate` (DB backed, may be stale).
 ## Returns nothing when neither is installed.
-proc scanFilesFastInternal(query: string; generation: int): seq[string] =
+proc scanFilesFastInternal(query: string; generation: int): SearchHits =
   if not fileSearchAvailable():
     return
   try:
     if fdExe.len > 0:
+      ## Hidden and git-ignored files are wanted; the excluded directories
+      ## would only bury them in noise.
       let args = @[
-        "-i", "--type", "f", "--absolute-path",
+        "-i", "--type", "f", "--type", "d", "--type", "l",
+        "--hidden", "--no-ignore-vcs",
+        "--exclude", ".git", "--exclude", ".cache",
+        "--exclude", "node_modules", "--exclude", "Trash",
+        "--absolute-path",
         "--color", "never",
         "--max-results", $SearchFdCap,
         "--fixed-strings",
@@ -143,7 +163,8 @@ proc scanFilesFastInternal(query: string; generation: int): seq[string] =
         return
 
     if locateExe.len > 0:
-      let args = @["-i", "-l", $SearchFdCap, "--", query]
+      ## -b matches the file name only, as fd does; -e leaves out deleted files.
+      let args = @["-i", "-b", "-e", "-l", $SearchFdCap, "--", query]
       discard runFinder(locateExe, args, "locate", generation, result)
   except CatchableError as e:
     stderr.writeLine "scanFilesFast warning: " & $e.name & ": " & e.msg
@@ -154,11 +175,11 @@ proc searchWorker() {.thread.} =
     let request = searchRequestChannel.recv()
     if request.generation < 0:
       break
-    let paths = scanFilesFastInternal(request.query, request.generation)
+    let hits = scanFilesFastInternal(request.query, request.generation)
     searchResponseChannel.send(SearchResponse(
       generation: request.generation,
       query: request.query,
-      paths: paths,
+      hits: hits,
       complete: not searchCancelled(request.generation)))
     ## Wake the SDL event loop so it polls the response promptly.
     var evt = Event(`type`: EVENT_USER)

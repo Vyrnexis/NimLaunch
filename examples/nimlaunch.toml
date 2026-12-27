@@ -18,6 +18,9 @@ max_visible_items = 8          # rows shown before the list scrolls
 center = true                  # false: use position_x / position_y instead
 vertical_align = "one-third"   # when centred: "top", "center" or "one-third"
 display = 0                    # monitor index when centred
+app_id = ""                    # Wayland app_id / X11 class, for compositor rules
+video_driver = ""              # "" (automatic), "x11" or "wayland"
+layer_shell = false            # Wayland: true lets NimLaunch place itself (not on GNOME)
 
 [font]
 fontname = "Noto Sans:size=15" # fontconfig-style "Family:size=N"
@@ -107,8 +110,8 @@ base   = "~/Downloads/{query}"
 mode   = "file"
 
 # ── Group: sys (filter) ─────────────────────────────────────────────────────
-# Type `:sys`, then a few letters. The power menu script asks before it
-# reboots or shuts down, so those are left to it.
+# Type `:sys`, then a few letters, or just search "reboot". `confirm = true`
+# asks "Cancel / Yes" first. The power menu script asks in its own menu.
 
 [[shortcuts]]
 group    = "sys"
@@ -123,6 +126,30 @@ label    = "Suspend"
 base     = "systemctl suspend"
 mode     = "shell"
 run_mode = "spawn"
+
+[[shortcuts]]
+group    = "sys"
+label    = "Shutdown"
+base     = "systemctl poweroff"
+mode     = "shell"
+run_mode = "spawn"
+confirm  = true
+
+[[shortcuts]]
+group    = "sys"
+label    = "Reboot"
+base     = "systemctl reboot"
+mode     = "shell"
+run_mode = "spawn"
+confirm  = true
+
+[[shortcuts]]
+group    = "sys"
+label    = "Logout"
+base     = "loginctl terminate-user $USER"
+mode     = "shell"
+run_mode = "spawn"
+confirm  = true
 
 [[shortcuts]]
 group    = "sys"
@@ -279,7 +306,7 @@ mode     = "shell"
 run_mode = "spawn"
 
 # ── Themes ──────────────────────────────────────────────────────────────────
-# 84 themes are built in: browse them with `:t` or `nimlaunch --list-themes`.
+# 20 themes are built in: browse them with `:t` or `nimlaunch --list-themes`.
 # A [[themes]] block adds a theme, or replaces a built-in one of the same name.
 #
 # [[themes]]

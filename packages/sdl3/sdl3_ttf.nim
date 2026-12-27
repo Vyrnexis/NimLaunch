@@ -20,9 +20,23 @@ proc quit*() {.importc: "TTF_Quit", cdecl, dynlib: TtfLibName.}
 proc openFont*(file: cstring; ptsize: cfloat): Font {.importc: "TTF_OpenFont", cdecl, dynlib: TtfLibName.}
 proc closeFont*(font: Font) {.importc: "TTF_CloseFont", cdecl, dynlib: TtfLibName.}
 
+const
+  PROP_FONT_CREATE_FILENAME_STRING* = "SDL_ttf.font.create.filename"
+  PROP_FONT_CREATE_SIZE_FLOAT* = "SDL_ttf.font.create.size"
+  PROP_FONT_CREATE_FACE_NUMBER* = "SDL_ttf.font.create.face"
+
+proc openFontWithProperties*(props: PropertiesID): Font {.importc: "TTF_OpenFontWithProperties", cdecl, dynlib: TtfLibName.}
+
+## Fallbacks supply glyphs `font` lacks, in the order added.
+proc addFallbackFont*(font, fallback: Font): bool {.importc: "TTF_AddFallbackFont", cdecl, dynlib: TtfLibName.}
+proc fontHasGlyph*(font: Font; ch: uint32): bool {.importc: "TTF_FontHasGlyph", cdecl, dynlib: TtfLibName.}
+
 proc getFontAscent*(font: Font): cint {.importc: "TTF_GetFontAscent", cdecl, dynlib: TtfLibName.}
 proc getFontDescent*(font: Font): cint {.importc: "TTF_GetFontDescent", cdecl, dynlib: TtfLibName.}
 proc getFontLineSkip*(font: Font): cint {.importc: "TTF_GetFontLineSkip", cdecl, dynlib: TtfLibName.}
+proc getFontHeight*(font: Font): cint {.importc: "TTF_GetFontHeight", cdecl, dynlib: TtfLibName.}
+## False for bitmap fonts (colour emoji), which only render at fixed sizes.
+proc fontIsScalable*(font: Font): bool {.importc: "TTF_FontIsScalable", cdecl, dynlib: TtfLibName.}
 
 proc getStringSize*(font: Font; text: cstring; length: csize_t;
                     w, h: var cint): bool {.importc: "TTF_GetStringSize", cdecl, dynlib: TtfLibName.}

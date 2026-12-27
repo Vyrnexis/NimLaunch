@@ -126,7 +126,7 @@ proc getBaseExec*(exec: string): string =
   var idx = 0
 
   ## env VAR=... wrapper
-  if toks[0] == "env":
+  if toks[0].extractFilename == "env":
     idx = 1
     while idx < toks.len and isEnvAssign(toks[idx]):
       inc idx
@@ -134,7 +134,7 @@ proc getBaseExec*(exec: string): string =
       return "env"
 
   ## sh|bash|zsh -c "…"
-  if idx < toks.len and (toks[idx] in ["sh", "bash", "zsh"]) and idx+2 <= toks.len:
+  if idx < toks.len and (toks[idx].extractFilename in ["sh", "bash", "zsh"]) and idx+2 <= toks.len:
     var j = idx + 1
     while j < toks.len and toks[j] != "-c":
       inc j
@@ -142,13 +142,16 @@ proc getBaseExec*(exec: string): string =
       return getBaseExec(toks[j+1])
 
   ## flatpak/snap run <app-id>
-  if idx+2 < toks.len and toks[idx] == "flatpak" and toks[idx+1] == "run":
-    return toks[idx+2].extractFilename()
-  if idx+2 < toks.len and toks[idx] == "snap" and toks[idx+1] == "run":
-    return toks[idx+2].extractFilename()
+  if idx+2 < toks.len and toks[idx].extractFilename in ["flatpak", "snap"] and
+      toks[idx+1] == "run":
+    ## Exported flatpak entries put `--branch=…` and friends before the app id.
+    var app = idx + 2
+    while app < toks.len - 1 and toks[app].startsWith("--"):
+      inc app
+    return toks[app].extractFilename()
 
   ## sudo/pkexec wrappers
-  if idx < toks.len and (toks[idx] == "sudo" or toks[idx] == "pkexec"):
+  if idx < toks.len and toks[idx].extractFilename in ["sudo", "pkexec"]:
     inc idx
     if idx >= toks.len:
       return "sudo"
@@ -375,7 +378,8 @@ proc parseDesktopFile*(path: string; tryExecOut: var string): Option[DesktopApp]
       desktopActions.add DesktopEntryAction(
         name: actionName,
         exec: actionExec,
-        icon: actionIcon
+        icon: actionIcon,
+        nameLower: toLower(actionName)
       )
 
     some(DesktopApp(
@@ -386,6 +390,7 @@ proc parseDesktopFile*(path: string; tryExecOut: var string): Option[DesktopApp]
       keywords: keywords,
       keywordsLower: keywords.mapIt(toLower(it)),
       exec: exec,
+      execName: getBaseExec(exec).toLowerAscii,
       desktopFile: path,
       workingDir: workingDir,
       icon: icon,

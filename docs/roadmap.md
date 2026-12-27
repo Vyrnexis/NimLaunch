@@ -35,24 +35,6 @@ To decide:
 - A missing or invalid included file should warn and carry on, like other
   config errors.
 
-### Placing a menu on Wayland
-
-Wayland apps cannot place themselves, and the
-[Start Menu docs](configuration.md#advanced-start-menu-mode) only offer
-XWayland. SDL's `SDL_APP_ID` variable gives a menu its own app ID, so the
-compositor can place it natively. Tested on Sway 1.12:
-
-```bash
-SDL_APP_ID=nimlaunch-menu nimlaunch --config ~/.config/nimlaunch/startmenu.toml
-```
-
-```
-for_window [app_id="^nimlaunch-menu$"] floating enable, border none, move absolute position 8 46
-```
-
-- Add this to the Start Menu docs.
-- Consider an `app_id` config key, so no environment variable is needed.
-
 ## Live preview in `--dmenu` menus
 
 `:t` previews each theme as you move through the list, and `Esc` restores the

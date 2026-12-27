@@ -1,8 +1,9 @@
-import std/[assertions, json, os, osproc, unicode, strutils, tables, sequtils]
+import std/[algorithm, assertions, json, os, osproc, unicode, strutils, tables, sequtils]
 import sdl3
+import sdl3_ttf
 import ../src/themes
-import ../src/[state, layout, parser, fuzzy, app_core, input, proc_utils, utils,
-    settings, apps_cache, search, gui, paths]
+import ../src/[state, layout, parser, fuzzy, app_core, actions, line_edit, usage, input, proc_utils,
+    settings, apps_cache, search, gui, paths, font_fallback]
 
 block font_drives_layout:
   for fontHeight in [12, 16, 24, 32, 48, 64]:
@@ -85,18 +86,18 @@ block generic_name_and_keywords_rank_below_name_matches:
     testApp("Konqueror", keywords = @["Internet", "browser"]),
     testApp("Browser Settings"),
     testApp("Superbrowser")]
-  ctx.inputText = "browser"
+  ctx.input.text = "browser"
   buildActions()
   doAssert rowNames() == @["Browser Settings", "Superbrowser", "Konqueror", "Falkon"]
   doAssert ctx.actions[0].spans == @[(0, 7)]
   doAssert ctx.actions[1].spans == @[(5, 7)]
   doAssert ctx.actions[2].spans.len == 0
   doAssert ctx.actions[3].spans.len == 0
-  ctx.inputText = "web brow"
+  ctx.input.text = "web brow"
   buildActions()
   doAssert rowNames() == @["Falkon"]
   ctx.allApps = @[]
-  ctx.inputText = ""
+  ctx.input.text = ""
 
 block acronym_and_subsequence_find_apps_with_exact_highlights:
   resetSearchState()
@@ -104,47 +105,44 @@ block acronym_and_subsequence_find_apps_with_exact_highlights:
     testApp("Visual Studio Code"),
     testApp("Firefox"),
     testApp("Calculator")]
-  ctx.inputText = "vsc"
+  ctx.input.text = "vsc"
   buildActions()
   doAssert rowNames() == @["Visual Studio Code"]
   doAssert ctx.actions[0].spans == @[(0, 1), (7, 1), (14, 1)]
-  ctx.inputText = "ffx"
+  ctx.input.text = "ffx"
   buildActions()
   doAssert rowNames() == @["Firefox"]
   doAssert ctx.actions[0].spans == @[(0, 1), (4, 1), (6, 1)]
-  ctx.inputText = "fierfox"
+  ctx.input.text = "fierfox"
   buildActions()
   doAssert rowNames() == @["Firefox"]
   doAssert ctx.actions[0].spans.len == 1
-  ctx.inputText = "zzz"
+  ctx.input.text = "zzz"
   buildActions()
   doAssert ctx.actions[0].kind == akPlaceholder
   doAssert ctx.actions[0].spans.len == 0
   ctx.allApps = @[]
-  ctx.inputText = ""
+  ctx.input.text = ""
 
 block desktop_action_rows_share_the_app_spans:
   resetSearchState()
   var app = testApp("Terminal")
   app.desktopActions = @[DesktopEntryAction(name: "New Window", exec: "term -n")]
   ctx.allApps = @[app]
-  ctx.inputText = "term"
+  ctx.input.text = "term"
   buildActions()
   doAssert ctx.actions.len == 2
   doAssert ctx.actions[1].kind == akAppAction
   doAssert ctx.actions[0].spans == @[(0, 4)]
   doAssert ctx.actions[1].spans == @[(0, 4)]
   ctx.allApps = @[]
-  ctx.inputText = ""
+  ctx.input.text = ""
 
 block config_and_group_filters_use_the_matcher:
   resetSearchState()
   ctx.configFilesLoaded = true
-  ctx.configFilesCache = @[
-    DesktopApp(name: "init.lua", exec: "/c/init.lua"),
-    DesktopApp(name: "my-kitty.conf", exec: "/c/my-kitty.conf"),
-    DesktopApp(name: "kitty.conf", exec: "/c/kitty.conf")]
-  ctx.inputText = ":c kit"
+  ctx.configFilesCache = @["init.lua", "my-kitty.conf", "kitty.conf"]
+  ctx.input.text = ":c kit"
   buildActions()
   doAssert rowNames() == @["kitty.conf", "my-kitty.conf"]
   doAssert ctx.actions[0].spans == @[(0, 3)]
@@ -154,27 +152,27 @@ block config_and_group_filters_use_the_matcher:
     Shortcut(label: "Wikipedia", base: "u", mode: smUrl, group: "web"),
     Shortcut(label: "Search Web", base: "u", mode: smUrl, group: "web")]
   ctx.groupQueryModes["web"] = gqmFilter
-  ctx.inputText = ":web web"
+  ctx.input.text = ":web web"
   buildActions()
   doAssert rowNames() == @["Search Web"]
   doAssert ctx.actions[0].spans == @[(7, 3)]
   ctx.shortcuts = @[]
   ctx.groupQueryModes.clear()
-  ctx.inputText = ""
+  ctx.input.text = ""
 
 block run_and_shortcut_rows_highlight_the_typed_text:
   resetSearchState()
-  ctx.inputText = "!ls -l"
+  ctx.input.text = "!ls -l"
   buildActions()
   doAssert ctx.actions[0].kind == akRun
   doAssert ctx.actions[0].spans == @[(5, 5)]
   ctx.shortcuts = @[Shortcut(prefix: "g", label: "Google", base: "u{query}", mode: smUrl)]
-  ctx.inputText = ":g cats"
+  ctx.input.text = ":g cats"
   buildActions()
   doAssert ctx.actions[0].label == "Google cats"
   doAssert ctx.actions[0].spans == @[(7, 4)]
   ctx.shortcuts = @[]
-  ctx.inputText = ""
+  ctx.input.text = ""
 
 block dmenu_matches_use_unicode_lowercase_and_spans:
   resetSearchState()
@@ -182,13 +180,13 @@ block dmenu_matches_use_unicode_lowercase_and_spans:
   ctx.dmenuItems = @[
     DmenuItem(label: "alpha", labelLower: "alpha"),
     DmenuItem(label: "Éclair", labelLower: unicode.toLower("Éclair"))]
-  ctx.inputText = "ÉCL"
+  ctx.input.text = "ÉCL"
   buildActions()
   doAssert rowNames() == @["Éclair"]
   doAssert ctx.actions[0].spans == @[(0, 4)]
   ctx.dmenuMode = false
   ctx.dmenuItems = @[]
-  ctx.inputText = ""
+  ctx.input.text = ""
 
 block unicode_path_shortening_is_valid:
   let shortened = shortenPath("/tmp/東京/📄-résumé.txt", 12)
@@ -198,14 +196,13 @@ block unicode_path_shortening_is_valid:
 block vim_backspace_does_not_drop_later_text:
   ctx.config.vimMode = true
   ctx.vim.active = true
-  ctx.vim.buffer = "ab"
-  ctx.vim.cursor = 2
+  ctx.vim.line = LineEdit(text: "ab", cursor: 2)
   doAssert handleVimCommandKey(SDLK_BACKSPACE, false)
   var event: Event
   event.text.text = "c"
   var focus: FocusState
   doAssert handleTextInput(event, focus)
-  doAssert ctx.vim.buffer == "ac"
+  doAssert ctx.vim.line.text == "ac"
 
 block vim_command_bar_cursor_editing:
   ctx.config.vimMode = true
@@ -219,55 +216,54 @@ block vim_command_bar_cursor_editing:
   proc setBar(prefix, buffer: string; cursor: int) =
     ctx.vim.active = true
     ctx.vim.prefix = prefix
-    ctx.vim.buffer = buffer
-    ctx.vim.cursor = cursor
+    ctx.vim.line = LineEdit(text: buffer, cursor: cursor)
     syncVimCommand()
   # insert in the middle, cursor tracks the prefix
   setBar(":", "ac", 1)
-  doAssert ctx.inputCursor == 2
+  doAssert ctx.input.cursor == 2
   typeText("b")
-  doAssert ctx.vim.buffer == "abc" and ctx.vim.cursor == 2
-  doAssert ctx.inputText == ":abc" and ctx.inputCursor == 3
+  doAssert ctx.vim.line.text == "abc" and ctx.vim.line.cursor == 2
+  doAssert ctx.input.text == ":abc" and ctx.input.cursor == 3
   # Left/Right over a multi-byte rune, without re-running the search
   setBar("", "aéb", 4)
   ctx.lastInputChangeMs = 0
   key(SDLK_LEFT)
-  doAssert ctx.vim.cursor == 3 and ctx.inputCursor == 3
+  doAssert ctx.vim.line.cursor == 3 and ctx.input.cursor == 3
   doAssert ctx.lastInputChangeMs == 0
   key(SDLK_LEFT)
-  doAssert ctx.vim.cursor == 1
+  doAssert ctx.vim.line.cursor == 1
   key(SDLK_RIGHT)
-  doAssert ctx.vim.cursor == 3
+  doAssert ctx.vim.line.cursor == 3
   # Ctrl+A / Ctrl+E stay inside the buffer
   setBar(":", "abc", 2)
   key(uint32(ord('a')), ctrl = true)
-  doAssert ctx.vim.cursor == 0 and ctx.inputCursor == 1
+  doAssert ctx.vim.line.cursor == 0 and ctx.input.cursor == 1
   key(uint32(ord('e')), ctrl = true)
-  doAssert ctx.vim.cursor == 3 and ctx.inputCursor == 4
+  doAssert ctx.vim.line.cursor == 3 and ctx.input.cursor == 4
   # Delete mid-buffer and at the end
   setBar("", "abc", 1)
   key(SDLK_DELETE)
-  doAssert ctx.vim.buffer == "ac" and ctx.vim.cursor == 1
+  doAssert ctx.vim.line.text == "ac" and ctx.vim.line.cursor == 1
   setBar("", "ac", 2)
   key(SDLK_DELETE)
-  doAssert ctx.vim.buffer == "ac" and ctx.vim.active
+  doAssert ctx.vim.line.text == "ac" and ctx.vim.active
   # Backspace at cursor 0 with text does nothing
   setBar("", "ac", 0)
   key(SDLK_BACKSPACE)
-  doAssert ctx.vim.buffer == "ac" and ctx.vim.cursor == 0 and ctx.vim.active
+  doAssert ctx.vim.line.text == "ac" and ctx.vim.line.cursor == 0 and ctx.vim.active
   # Ctrl+W deletes the word before the cursor
   setBar("", "foo bar baz", 7)
   key(uint32(ord('w')), ctrl = true)
-  doAssert ctx.vim.buffer == "foo  baz" and ctx.vim.cursor == 4
+  doAssert ctx.vim.line.text == "foo  baz" and ctx.vim.line.cursor == 4
   # Ctrl+U deletes only before the cursor
   setBar("", "foobar", 3)
   key(uint32(ord('u')), ctrl = true)
-  doAssert ctx.vim.buffer == "bar" and ctx.vim.cursor == 0
+  doAssert ctx.vim.line.text == "bar" and ctx.vim.line.cursor == 0
   ctx.vim = VimCommandState()
 
 block same_name_apps_keep_distinct_identity:
   ctx.config = Config(maxVisibleItems: 10, lineHeight: 22)
-  ctx.inputText = ""
+  ctx.input.text = ""
   ctx.allApps = @[
     DesktopApp(name: "Editor", nameLower: "editor", exec: "one",
         desktopId: "one.desktop"),
@@ -286,14 +282,14 @@ block shell_wrapper_accepts_trailing_syntax:
     doAssert process.waitForExit() == 0
     process.close()
 
-block theme_choice_uses_cache_file:
+block theme_choice_uses_state_file:
   let root = getTempDir() / "nimlaunch-theme-state"
-  let oldCacheHome = getEnv("XDG_CACHE_HOME")
+  let oldStateHome = getEnv("XDG_STATE_HOME")
   defer:
-    putEnv("XDG_CACHE_HOME", oldCacheHome)
+    putEnv("XDG_STATE_HOME", oldStateHome)
     if dirExists(root):
       removeDir(root)
-  putEnv("XDG_CACHE_HOME", root)
+  putEnv("XDG_STATE_HOME", root)
   ctx.config.themeName = "New"
   doAssert saveLastTheme()
   doAssert readFile(root / "nimlaunch/theme") == "New\n"
@@ -304,16 +300,15 @@ block expired_status_requests_clear_redraw:
   doAssert gui.needsTimedRedraw()
   doAssert gui.statusText.len == 0
 
-block dmenu_dry_run_records_success:
+block dmenu_dry_run_behaves_like_dmenu:
   ctx.dryRunMode = true
   ctx.dmenuMode = true
   ctx.dmenuAccepted = false
-  ctx.dmenuDryRunAccepted = false
   ctx.shouldExit = false
   performAction(Action(kind: akDmenu, exec: "selected"))
   doAssert ctx.shouldExit
   doAssert ctx.dmenuAccepted
-  doAssert ctx.dmenuDryRunAccepted
+  doAssert ctx.dmenuOutput == "selected"
   ctx.dryRunMode = false
   ctx.dmenuMode = false
 
@@ -514,6 +509,99 @@ block home_paths_use_tilde_and_score_higher:
   doAssert inHome > inDocs
   doAssert inDocs > outside
 
+block file_search_ranks_names_only:
+  const Home = "/home/u"
+  let depth = Home.count('/')
+  proc score(query, path: string): int =
+    scoreSearchCandidate(query, query, path.extractFilename, path, Home, depth)
+  doAssert score("notes", "/home/u/notes/readme.md") == NoMatch
+  ## A dotfile in $HOME leads for a word of its name, not for stray letters.
+  doAssert score("bash", "/home/u/.bashrc") > score("bash", "/home/u/d/bash.txt")
+  doAssert score("sh", "/home/u/.bash_history") < score("sh", "/home/u/d/shop.txt")
+
+block file_search_finds_folders_hidden_and_ignored_files:
+  if findExe("fd").len > 0:
+    let root = getTempDir() / "nimlaunch-search-types"
+    removeDir(root)
+    let oldHome = getEnv("HOME")
+    let oldConfig = getEnv("XDG_CONFIG_HOME")
+    defer:
+      stopSearchWorker()
+      putEnv("HOME", oldHome)
+      putEnv("XDG_CONFIG_HOME", oldConfig)
+      removeDir(root)
+    putEnv("HOME", root)
+    putEnv("XDG_CONFIG_HOME", root / "config")
+    createDir(root / "needle-dir")
+    createDir(root / "repo" / ".git" / "needle-git")
+    writeFile(root / "repo" / ".gitignore", "needle-ignored\n")
+    writeFile(root / "repo" / "needle-ignored", "")
+    writeFile(root / ".needle-hidden", "")
+    for skipped in [".cache", "node_modules", "Trash"]:
+      createDir(root / skipped)
+      writeFile(root / skipped / "needle-skipped", "")
+    let generation = requestFileSearch("needle")
+    var response: SearchResponse
+    for _ in 0..<500:
+      if pollFileSearch(response):
+        break
+      sleep(10)
+    doAssert response.generation == generation
+    doAssert response.hits.paths.sorted == @[root / ".needle-hidden",
+        root / "needle-dir", root / "repo" / "needle-ignored"]
+    ## Folders are marked in the list.
+    resetSearchState()
+    lastSearchQuery = "needle"
+    lastSearchHits = response.hits
+    ctx.lastInputChangeMs = -SearchDebounceMs
+    let rows = buildSearchActions("needle")
+    doAssert rows.anyIt(it.label.startsWith("needle-dir/ — "))
+    doAssert rows.anyIt(it.label.startsWith(".needle-hidden — "))
+    lastSearchQuery = ""
+    lastSearchHits = SearchHits()
+
+block fallback_fonts_load_on_demand_and_keep_the_line_height:
+  ## Needs real fonts; skipped where they are not installed.
+  const Primary = "/usr/share/fonts/TTF/DejaVuSans.ttf"
+  if fileExists(Primary) and findExe("fc-match").len > 0 and sdl3_ttf.init():
+    defer: sdl3_ttf.quit()
+    var font = openFont(Primary, 16)
+    var fallbacks: Fallbacks
+    doAssert not fallbacks.cover("plain ascii — Ω", [(font, 16)])
+    doAssert fallbacks.files.len == 0
+    let added = fallbacks.cover("a 日 \u{1F525}\u200D", [(font, 16)])
+    doAssert added == (fallbacks.files.len > 0)
+    doAssert not fallbacks.cover("\u{1F525} 日", [(font, 16)])
+    if added and fontHasGlyph(font, 0x65E5):
+      doAssert fallbacks.textSize(font, "日")[0] > 0
+    let emoji = fallbacks.textSize(font, "\u{1F525}")
+    doAssert emoji[0] <= 2 * getFontHeight(font).int
+    doAssert emoji[1] <= 2 * getFontHeight(font).int
+    ## Reopening after a size change needs no new lookup.
+    let files = fallbacks.files
+    closeFont(font)
+    fallbacks.close()
+    font = openFont(Primary, 32)
+    fallbacks.reopen([(font, 32)])
+    doAssert not fallbacks.cover("日\u{1F525}", [(font, 32)])
+    doAssert fallbacks.files == files
+    closeFont(font)
+    fallbacks.close()
+    ## A line taller than the bitmap glyphs scales them up to the measured width.
+    font = openFont(Primary, 200)
+    fallbacks.reopen([(font, 200)])
+    let big = fallbacks.renderSurface(font, "\u{1F525}", Color(a: 255))
+    doAssert not big.isNil
+    var lastRow = 0
+    let bytes = cast[ptr UncheckedArray[uint8]](big.pixels)
+    for y in 0 ..< big.h.int:
+      for x in 0 ..< big.w.int:
+        if bytes[y * big.pitch.int + x * 4 + 3] > 0: lastRow = y
+    doAssert lastRow > big.h.int * 3 div 4
+    destroySurface(big)
+    closeFont(font)
+    fallbacks.close()
+
 block terminal_desktop_apps_use_terminal_argv:
   let cmd = @["htop", "--tree"]
   doAssert terminalCommandArgs("kitty", @[], cmd) == @["-e", "htop", "--tree"]
@@ -534,7 +622,7 @@ block dmenu_returns_typed_text_without_match:
   ctx.dmenuAccepted = false
   ctx.dmenuOutput = ""
   ctx.shouldExit = false
-  ctx.inputText = "zzz-new-name"
+  ctx.input.text = "zzz-new-name"
   buildActions()
   doAssert ctx.actions.len == 1
   doAssert ctx.actions[0].kind == akPlaceholder
@@ -546,7 +634,7 @@ block dmenu_returns_typed_text_without_match:
   ctx.dmenuAccepted = false
   ctx.dmenuOutput = ""
   ctx.shouldExit = false
-  ctx.inputText = "alp"
+  ctx.input.text = "alp"
   buildActions()
   doAssert ctx.actions[0].kind == akDmenu
   var event: Event
@@ -560,35 +648,74 @@ block dmenu_returns_typed_text_without_match:
   ctx.dmenuAccepted = false
   ctx.shouldExit = false
   ctx.dmenuItems = @[]
-  ctx.inputText = ""
+  ctx.input.text = ""
   buildActions()
   activateCurrentSelection()
   doAssert not ctx.dmenuAccepted
   doAssert not ctx.shouldExit
   ctx.dmenuMode = false
   ctx.dmenuItems = @[]
-  ctx.inputText = ""
+  ctx.input.text = ""
+
+block password_is_masked_and_returned_as_typed:
+  ## Multi-byte text: one bullet per character, the caret after the second one.
+  doAssert masked(LineEdit(text: "é東x", cursor: "é東".len)) ==
+      LineEdit(text: "•••", cursor: "••".len)
+  let saved = ctx
+  ctx.config = Config(maxVisibleItems: 10, lineHeight: 22, prompt: "P: ",
+      cursor: "_")
+  ctx.dryRunMode = false
+  ctx.dmenuMode = true
+  ctx.passwordMode = true
+  ctx.dmenuItems = @[]
+  ctx.dmenuAccepted = false
+  ctx.shouldExit = false
+  ctx.input = LineEdit()
+  buildActions()
+  doAssert rowNames() == @["Type, then press Enter"]
+  activateCurrentSelection()
+  doAssert not ctx.dmenuAccepted and not ctx.shouldExit
+  ctx.input = LineEdit(text: " pässword ", cursor: " pä".len)
+  buildActions()
+  doAssert rowNames() == @["Type, then press Enter"]
+  doAssert promptLineText(1000) == "P: •••_•••••••"
+  activateCurrentSelection()
+  doAssert ctx.dmenuOutput == " pässword " and ctx.shouldExit
+  ## Vim command bar: masked, and Enter does not strip.
+  ctx.config.vimMode = true
+  ctx.vim = VimCommandState()
+  ctx.input = LineEdit()
+  ctx.dmenuAccepted = false
+  ctx.shouldExit = false
+  openVimCommand("")
+  executeVimCommand()
+  doAssert ctx.vim.active and not ctx.dmenuAccepted
+  appendTextInput("  h:x ")
+  doAssert commandBarText(1000) == "••••••_"
+  executeVimCommand()
+  doAssert ctx.dmenuOutput == "  h:x " and ctx.shouldExit
+  ctx = saved
 
 block theme_filter_selects_best_match_not_stale_row:
   resetSearchState()
   ctx.themeList = BuiltinThemes
   ctx.config.themeName = "Nord"
-  ctx.inputText = ":t"
+  ctx.input.text = ":t"
   buildActions()
   doAssert ctx.actions[ctx.selectedIndex].label == "Nord"
-  ctx.inputText = ":t l"
+  ctx.input.text = ":t l"
   buildActions()
   doAssert ctx.selectedIndex == 0
   doAssert ctx.actions[0].kind == akTheme
   doAssert ctx.themePreviewCurrent == ctx.actions[0].exec
   endThemePreviewSession(false)
-  ctx.inputText = ""
+  ctx.input.text = ""
   ctx.actions = @[]
 
 block narrowing_search_drops_non_matching_paths:
+  ## By name only: a match in a parent directory does not count.
   let paths = @["/home/u/Notes.txt", "/home/u/notes/readme.md", "/home/u/other.txt"]
-  doAssert narrowSearchPaths(paths, "notes") ==
-      @["/home/u/Notes.txt", "/home/u/notes/readme.md"]
+  doAssert narrowSearchPaths(paths, "notes") == @["/home/u/Notes.txt"]
   doAssert narrowSearchPaths(paths, "notes.t") == @["/home/u/Notes.txt"]
   doAssert narrowSearchPaths(paths, "zzz").len == 0
 
@@ -609,23 +736,22 @@ block dmenu_meta_matches_rank_below_label:
   ctx.dmenuMode = true
   ctx.dmenuItems = @[parseDmenuLine("Zeta\0meta\x1fbrowser"),
       parseDmenuLine("Browser tool")]
-  ctx.inputText = "browser"
+  ctx.input.text = "browser"
   buildActions()
   doAssert rowNames() == @["Browser tool", "Zeta"]
   doAssert ctx.actions[1].dmenuIndex == 0
   doAssert ctx.actions[1].spans.len == 0
   ctx.dmenuMode = false
   ctx.dmenuItems = @[]
-  ctx.inputText = ""
+  ctx.input.text = ""
 
 block dmenu_nonselectable_and_index_output:
   resetSearchState()
   ctx.config = Config(maxVisibleItems: 10, lineHeight: 22)
   ctx.dryRunMode = false
   ctx.dmenuMode = true
-  ctx.dmenuItems = @[parseDmenuLine("Header\0nonselectable\x1ftrue"),
-      parseDmenuLine("Row")]
-  ctx.inputText = ""
+  ctx.dmenuItems = parseDmenuInput("Header\0nonselectable\x1ftrue\n\nRow\n")
+  ctx.input.text = ""
   buildActions()
   doAssert ctx.actions.len == 2 and ctx.actions[1].dmenuIndex == 1
   doAssert ctx.actions[1].exec == ""
@@ -638,7 +764,7 @@ block dmenu_nonselectable_and_index_output:
   ctx.dmenuIndexMode = true
   ctx.dmenuAccepted = false
   performAction(ctx.actions[1])
-  doAssert ctx.dmenuOutput == "1"
+  doAssert ctx.dmenuOutput == "2" # the blank line still counts
   # Typed text has no input line.
   ctx.dmenuAccepted = false
   performAction(Action(kind: akDmenu, exec: "typed"))
@@ -653,7 +779,7 @@ block dmenu_empty_query_lists_current_items:
   ctx.config = Config(maxVisibleItems: 10, lineHeight: 22)
   ctx.dmenuMode = true
   ctx.dmenuItems = @[parseDmenuLine("one")]
-  ctx.inputText = ""
+  ctx.input.text = ""
   buildActions()
   doAssert rowNames() == @["one"]
   ctx.dmenuItems = @[parseDmenuLine("two"), parseDmenuLine("three")]
@@ -666,29 +792,40 @@ block input_editing_follows_cursor:
   ctx.config = Config(maxVisibleItems: 10, lineHeight: 22)
   ctx.dmenuMode = false
   ctx.vim = VimCommandState()
+  var focus: FocusState
+  proc typeText(txt: string) =
+    var event: Event
+    event.text.text = cstring(txt)
+    doAssert handleTextInput(event, focus)
+  proc key(sym: Keycode; ctrl = false) =
+    var event: Event
+    event.key.key = sym
+    event.key.`mod` = if ctrl: Keymod(KMOD_CTRL) else: Keymod(0)
+    doAssert handleKeyDown(event, focus)
+  template checkInput(expected: string; at: int) =
+    doAssert ctx.input == LineEdit(text: expected, cursor: at)
   clearInput()
-  insertInputText("héllo")
-  doAssert ctx.inputText == "héllo" and ctx.inputCursor == ctx.inputText.len
+  typeText("héllo")
+  checkInput("héllo", 6)
   for _ in 0 ..< 4:
-    moveInputCursor(-1)
-  insertInputText("X")
-  doAssert ctx.inputText == "hXéllo" and ctx.inputCursor == 2
-  deleteLastInputChar()
-  doAssert ctx.inputText == "héllo" and ctx.inputCursor == 1
-  deleteInputCharAfter()
-  doAssert ctx.inputText == "hllo" and ctx.inputCursor == 1
-  setInputCursor(atEnd = true)
-  insertInputText(" wor")
-  deleteInputWord()
-  doAssert ctx.inputText == "hllo " and ctx.inputCursor == 5
-  moveInputCursor(-1)
-  deleteInputToStart()
-  doAssert ctx.inputText == " " and ctx.inputCursor == 0
-  moveInputCursor(-1)
-  doAssert ctx.inputCursor == 0
+    key(SDLK_LEFT)
+  typeText("X")
+  checkInput("hXéllo", 2)
+  key(SDLK_BACKSPACE)
+  checkInput("héllo", 1)
+  key(SDLK_DELETE)
+  checkInput("hllo", 1)
+  key(uint32(ord('e')), ctrl = true)
+  typeText(" wor")
+  key(uint32(ord('w')), ctrl = true)
+  checkInput("hllo ", 5)
+  key(SDLK_LEFT)
+  key(uint32(ord('u')), ctrl = true)
+  checkInput(" ", 0)
+  key(SDLK_LEFT)
+  checkInput(" ", 0)
   clearInput()
-  doAssert ctx.inputText == "" and ctx.inputCursor == 0
-
+  checkInput("", 0)
 block selecting_by_index_scrolls_into_view:
   ctx.config = Config(maxVisibleItems: 10, lineHeight: 22)
   ctx.actions = @[]
@@ -736,3 +873,546 @@ block row_hit_testing_maps_clicks_to_actions:
   ctx.viewOffset = 1
   doAssert rowAt(10.0, firstY) == 1
   ctx.viewOffset = 0
+
+block config_files_match_relative_paths:
+  resetSearchState()
+  let root = getTempDir() / "nimlaunch-config-files"
+  let oldConfigHome = getEnv("XDG_CONFIG_HOME")
+  defer:
+    putEnv("XDG_CONFIG_HOME", oldConfigHome)
+    removeDir(root)
+    ctx.configFilesLoaded = false
+    ctx.configFilesCache = @[]
+    ctx.input.text = ""
+  removeDir(root)
+  for rel in ["sway/config", "foo/kitty.conf", "kitty/theme.conf", "a.txt"]:
+    createDir(parentDir(root / rel))
+    writeFile(root / rel, "")
+  putEnv("XDG_CONFIG_HOME", root)
+  ctx.configFilesLoaded = false
+  ctx.input.text = ":c"
+  buildActions()
+  doAssert rowNames() == @["a.txt", "foo/kitty.conf", "kitty/theme.conf",
+      "sway/config"]
+  ctx.input.text = ":c sway"
+  buildActions()
+  doAssert rowNames() == @["sway/config"]
+  doAssert ctx.actions[0].exec == root / "sway/config"
+  doAssert ctx.actions[0].spans == @[(0, 4)]
+  ctx.input.text = ":c kit"
+  buildActions()
+  doAssert rowNames() == @["foo/kitty.conf", "kitty/theme.conf"]
+  doAssert ctx.actions[0].spans == @[(4, 3)]
+  doAssert ctx.actions[1].spans == @[(0, 3)]
+
+block empty_query_appends_nothing_without_placeholder:
+  resetSearchState()
+  ctx.shortcuts = @[
+    Shortcut(prefix: "l", base: "loginctl lock-session", mode: smShell),
+    Shortcut(prefix: "q", base: "echo {query}", mode: smShell),
+    Shortcut(prefix: "u", base: "https://x/", mode: smUrl)]
+  for (input, exec) in [(":l", "loginctl lock-session"), (":q", "echo ''"),
+      (":l a b", "loginctl lock-session'a b'"), (":u a b", "https://x/a%20b")]:
+    ctx.input.text = input
+    buildActions()
+    doAssert ctx.actions[0].exec == exec, ctx.actions[0].exec
+  ctx.shortcuts = @[]
+  ctx.input.text = ""
+
+block dmenu_input_keeps_source_line_numbers:
+  let items = parseDmenuInput("a\r\n\nb\rc\n")
+  doAssert items.mapIt(it.label) == @["a", "b\rc"]
+  doAssert items.mapIt(it.lineIndex) == @[0, 2]
+  doAssert parseDmenuInput("").len == 0
+
+block secondary_text_beats_a_weak_label_match:
+  resetSearchState()
+  ctx.allApps = @[testApp("Bxrxoxwxsxexr"),
+      testApp("Fxoxxxtxoo", keywords = @["foto"])]
+  ctx.input.text = "browser"
+  ctx.allApps[0].keywords = @["browser"]
+  ctx.allApps[0].keywordsLower = @["browser"]
+  buildActions()
+  doAssert rowNames() == @["Bxrxoxwxsxexr"]
+  doAssert ctx.actions[0].spans.len == 0
+  ctx.allApps = @[]
+  ctx.dmenuMode = true
+  ctx.dmenuItems = @[parseDmenuLine("bxrxoxwxsxexr"),
+      parseDmenuLine("Bxrxoxwxsxexr two\0meta\x1fbrowser")]
+  buildActions()
+  doAssert ctx.actions[0].dmenuIndex == 1
+  doAssert ctx.actions[0].spans.len == 0
+  doAssert ctx.actions[1].spans.len > 0
+  ctx.dmenuMode = false
+  ctx.dmenuItems = @[]
+  ctx.input.text = ""
+
+block short_file_search_explains_itself:
+  resetSearchState()
+  ctx.input.text = ":s a"
+  buildActions()
+  if fileSearchAvailable():
+    doAssert rowNames() == @["Type at least 2 characters"]
+  ctx.input.text = ""
+
+block dry_run_ignores_placeholder_rows:
+  ctx.dryRunMode = true
+  ctx.shouldExit = false
+  performAction(Action(kind: akPlaceholder, label: "No matches"))
+  doAssert not ctx.shouldExit
+  ctx.dryRunMode = false
+
+block keypad_enter_acts_as_enter:
+  resetSearchState()
+  ctx.dryRunMode = true
+  ctx.dmenuMode = true
+  ctx.dmenuItems = @[]
+  var focus: FocusState
+  var event: Event
+  event.key.key = SDLK_KP_ENTER
+  proc press(vimMode: bool; shift = false): string =
+    ctx.config.vimMode = vimMode
+    event.key.`mod` = if shift: Keymod(KMOD_SHIFT) else: Keymod(0)
+    ctx.shouldExit = false
+    ctx.dmenuOutput = ""
+    ctx.actions = @[Action(kind: akDmenu, label: "row", exec: "row")]
+    ctx.selectedIndex = 0
+    doAssert handleKeyDown(event, focus)
+    ctx.dmenuOutput
+  ctx.input.text = "typed"
+  doAssert press(vimMode = false) == "row"
+  doAssert press(vimMode = false, shift = true) == "typed"
+  ## In the Vim bar Enter runs the selected row of the list as it stands.
+  ctx.dmenuItems = @[parseDmenuLine("zed")]
+  ctx.vim = VimCommandState(active: true, line: LineEdit(text: "zed"))
+  doAssert press(vimMode = true) == "row"
+  ctx.config.vimMode = false
+  ctx.vim = VimCommandState()
+  ctx.dmenuItems = @[]
+  ctx.dmenuMode = false
+  ctx.dryRunMode = false
+  ctx.shouldExit = false
+  ctx.actions = @[]
+  ctx.input.text = ""
+
+block command_bar_draws_the_caret:
+  resetSearchState()
+  ctx.config.cursor = "_"
+  ctx.vim = VimCommandState(active: true, line: LineEdit(text: "abc", cursor: 1))
+  doAssert commandBarText(1000) == "a_bc"
+  ctx.vim = VimCommandState(active: true)
+  doAssert commandBarText(1000) == "_"
+  ctx.vim = VimCommandState()
+
+block font_substitutes_are_not_matches:
+  doAssert fontFamilyMatches("Dejavu:size=16", "DejaVu Sans")
+  doAssert fontFamilyMatches("noto sans", "Foo,Noto Sans Mono")
+  doAssert not fontFamilyMatches("JetBrains Mono:size=15", "DejaVu Sans")
+
+block sdl_hints_do_not_reach_the_environment:
+  resetSearchState()
+  delEnv("SDL_APP_ID")
+  delEnv("SDL_VIDEO_DRIVER")
+  ctx.config.appId = "nimlaunch-menu"
+  ctx.config.videoDriver = "x11"
+  applySdlHints()
+  doAssert $getHint("SDL_APP_ID") == "nimlaunch-menu"
+  doAssert $getHint("SDL_VIDEO_DRIVER") == "x11"
+  doAssert not existsEnv("SDL_APP_ID") and not existsEnv("SDL_VIDEO_DRIVER")
+  discard resetHint("SDL_APP_ID")
+  discard resetHint("SDL_VIDEO_DRIVER")
+
+block openers_run_terminal_editors_in_the_terminal:
+  doAssert isTerminalEditor("/usr/bin/nvim", @[])
+  doAssert isTerminalEditor("emacs", @["-nw"])
+  doAssert not isTerminalEditor("emacs", @[])
+  doAssert not isTerminalEditor("code", @[])
+  let root = getTempDir() / "nimlaunch-openers"
+  let outFile = root / "out"
+  let oldPath = getEnv("PATH")
+  let oldVisual = getEnv("VISUAL")
+  let oldEditor = getEnv("EDITOR")
+  defer:
+    putEnv("PATH", oldPath)
+    putEnv("VISUAL", oldVisual)
+    putEnv("EDITOR", oldEditor)
+    removeDir(root)
+    ctx.config.terminalExe = ""
+  removeDir(root)
+  createDir(root)
+  proc script(name: string) =
+    writeFile(root / name, "#!/bin/sh\nprintf '%s\\n' \"$*\" > '" & outFile & "'\n")
+    setFilePermissions(root / name, {fpUserRead, fpUserWrite, fpUserExec})
+  proc output(): string =
+    for _ in 0 ..< 500:
+      if fileExists(outFile) and readFile(outFile).endsWith("\n"):
+        result = readFile(outFile).strip()
+        removeFile(outFile)
+        return
+      sleep(10)
+  putEnv("PATH", root)
+  putEnv("VISUAL", "")
+  putEnv("EDITOR", "vim")
+  doAssert not openUrl("https://example.org")
+  script("faketerm")
+  script("vim")
+  ctx.config.terminalExe = "faketerm"
+  writeFile(root / "doc", "")
+  doAssert openPathWithFallback(root / "doc")
+  doAssert output() == "-e " & root / "vim" & " " & root / "doc"
+  script("xdg-open")
+  doAssert openUrl("https://example.org")
+  doAssert output() == "https://example.org"
+
+proc testAction(name: string): DesktopEntryAction =
+  DesktopEntryAction(name: name, exec: "run " & name,
+      nameLower: unicode.toLower(name))
+
+proc search(text: string): seq[string] =
+  ctx.input = LineEdit(text: text, cursor: text.len)
+  buildActions()
+  rowNames()
+
+block program_name_finds_apps_from_a_word_start:
+  resetSearchState()
+  var editor = testApp("Advanced Network Configuration")
+  editor.execName = "nm-connection-editor"
+  var emoji = testApp("Emoji Selector")
+  emoji.execName = "plasma-emojier"
+  ctx.allApps = @[editor, emoji]
+  doAssert search("nm-connection-editor") == @[editor.name]
+  doAssert search("plasma-emojier") == @[emoji.name]
+  doAssert search("emojier") == @[emoji.name]
+  doAssert ctx.actions[0].spans.len == 0
+  ## Mid-word hits in the program name do not count.
+  editor.name = "Zz"
+  editor.nameLower = "zz"
+  ctx.allApps = @[editor]
+  doAssert search("onnection") == @["No applications found"]
+  ctx.allApps = @[]
+  discard search("")
+
+block desktop_actions_expand_or_rank_on_their_own:
+  resetSearchState()
+  var fox = testApp("Firefox")
+  fox.desktopActions = @[testAction("New Window"),
+      testAction("New Private Window")]
+  var files = testApp("Files")
+  files.desktopActions = @[testAction("New Window")]
+  ctx.allApps = @[files, fox]
+  ## Too short to bring up actions.
+  doAssert search("f") == @["Files", "Firefox"]
+  doAssert search("fi") == @["Files", "Firefox"]
+  ## Only the best app is expanded (the other is a typo match), with no
+  ## duplicate rows.
+  doAssert search("fir") == @["Firefox", "Firefox · New Window",
+      "Firefox · New Private Window", "Files"]
+  doAssert search("fil") == @["Files", "Files · New Window", "Firefox"]
+  doAssert search("private") == @["Firefox · New Private Window"]
+  doAssert ctx.actions[0].kind == akAppAction
+  doAssert ctx.actions[0].desktopName == "New Private Window"
+  doAssert ctx.actions[0].spans == @[(15, 7)]
+  doAssert search("firefox private") == @["Firefox · New Private Window"]
+  doAssert ctx.actions[0].spans == @[(0, 7), (15, 7)]
+  ## Some word has to start a word of the action name.
+  doAssert search("fire rivate") == @["No applications found"]
+  doAssert search("window").len == 3
+  ## Overlapping words merge into one span.
+  doAssert search("priv private") == @["Firefox · New Private Window"]
+  doAssert ctx.actions[0].spans == @[(15, 7)]
+  var cafe = testApp("Café")
+  cafe.desktopActions = @[testAction("Éclair Mode")]
+  ctx.allApps = @[cafe]
+  doAssert search("caf écl") == @["Café · Éclair Mode"]
+  for (start, length) in ctx.actions[0].spans:
+    doAssert validateUtf8(ctx.actions[0].label[start ..< start + length]) == -1
+  ctx.allApps = @[]
+  discard search("")
+
+block own_commands_show_up_in_the_normal_view:
+  resetSearchState()
+  ctx.shortcuts = @[
+    Shortcut(label: "Shutdown", base: "systemctl poweroff", mode: smShell,
+        group: "sys", runMode: pamSpawn),
+    Shortcut(prefix: "st", label: "Steam games: ", base: "steam-menu",
+        mode: smShell, stayOpen: true),
+    Shortcut(prefix: "g", label: "Steam search", base: "u{query}", mode: smUrl),
+    Shortcut(prefix: "ssh", label: "Steam ssh", base: "ssh ", mode: smShell),
+    Shortcut(prefix: "q", label: "Steam query", base: "u?q=", mode: smUrl),
+    Shortcut(label: "Steam status", base: "status", mode: smShell, group: "svc"),
+    Shortcut(prefix: "t", label: "Steam shadowed", base: "x", mode: smShell),
+    Shortcut(label: "Steam hidden", base: "x", mode: smShell, group: "st")]
+  ctx.groupQueryModes["sys"] = gqmFilter
+  ctx.groupQueryModes["svc"] = gqmPass
+  ctx.allApps = @[testApp("Steam"), testApp("Thing", keywords = @["steam"])]
+  doAssert search("st") == @["Steam", "Thing"]
+  doAssert search("steam") == @["Steam", "Thing", "Steam games · :st"]
+  doAssert ctx.actions[2].spans == @[(0, 5)]
+  let found = ctx.actions[2]
+  doAssert search(":st")[0] == "Steam games: "
+  let direct = ctx.actions[0]
+  doAssert (found.kind, found.exec, found.shortcutMode, found.powerMode,
+      found.stayOpen) == (direct.kind, direct.exec, direct.shortcutMode,
+      direct.powerMode, direct.stayOpen)
+  doAssert search("shutdown") == @["Shutdown · :sys"]
+  doAssert ctx.actions[0].powerMode == pamSpawn
+  doAssert search("sdn") == @["No applications found"]
+  ctx.allApps = @[]
+  resetSearchState()
+  discard search("")
+
+block colon_lists_commands:
+  resetSearchState()
+  ctx.shortcuts = @[
+    Shortcut(prefix: "g", label: "Search Google: ", base: "u{query}", mode: smUrl),
+    Shortcut(prefix: "g", label: "Second", base: "u", mode: smUrl),
+    Shortcut(prefix: "s", label: "Shadowed", base: "u", mode: smUrl),
+    Shortcut(label: "Lock", base: "l", mode: smShell, group: "sys"),
+    Shortcut(label: "Reboot", base: "r", mode: smShell, group: "sys"),
+    Shortcut(label: "Hidden", base: "h", mode: smShell, group: "g")]
+  ctx.groupQueryModes["sys"] = gqmFilter
+  doAssert search(":") == @[":t  — Themes", ":s  — Search files",
+      ":c  — Config files", ":r  — Run a command", ":g  — Search Google",
+      ":sys  — 2 actions"]
+  doAssert ctx.actions.allIt(it.kind == akCommand)
+  doAssert search(":sy") == @[":sys  — 2 actions"]
+  doAssert ctx.actions[0].spans == @[(1, 2)]
+  doAssert search(":google") == @[":g  — Search Google"]
+  doAssert search(":zzz") == @["Unknown command"]
+  doAssert ctx.actions[0].kind == akPlaceholder
+  for dryRun in [false, true]:
+    ctx.dryRunMode = dryRun
+    ctx.shouldExit = false
+    discard search(":sy")
+    activateCurrentSelection()
+    doAssert ctx.input == LineEdit(text: ":sys ", cursor: 5)
+    doAssert rowNames() == @["Lock", "Reboot"]
+    doAssert not ctx.shouldExit
+  ctx.dryRunMode = false
+  ctx.dmenuMode = true
+  ctx.dmenuItems = @[parseDmenuLine("a: b")]
+  doAssert search(":") == @["a: b"]
+  ctx.dmenuMode = false
+  ctx.dmenuItems = @[]
+  resetSearchState()
+  discard search("")
+
+block vim_mode_keeps_the_command_bar_open:
+  resetSearchState()
+  ctx.config.vimMode = true
+  ctx.shortcuts = @[Shortcut(prefix: "g", label: "Google", base: "u", mode: smUrl)]
+  ctx.vim = VimCommandState()
+  ## Enter in the bar takes the selected row, not the first one.
+  openVimCommand(":")
+  moveSelectionBy(4)
+  executeVimCommand()
+  doAssert ctx.vim.active
+  doAssert (ctx.vim.prefix, ctx.vim.line.text) == (":", "g ")
+  doAssert ctx.vim.line.cursor == 2
+  doAssert ctx.input.text == ":g "
+  ## Also when the row is picked with the bar closed.
+  ctx.vim = VimCommandState()
+  discard search(":")
+  activateCurrentSelection()
+  doAssert ctx.vim.active and ctx.input.text == ":t "
+  endThemePreviewSession(false)
+  ctx.vim = VimCommandState()
+  ctx.config.vimMode = false
+  resetSearchState()
+  discard search("")
+
+block confirm_asks_before_running:
+  resetSearchState()
+  ctx.shortcuts = @[Shortcut(label: "Shutdown", base: "systemctl poweroff",
+      mode: smShell, group: "sys", confirm: true)]
+  ctx.groupQueryModes["sys"] = gqmFilter
+  ctx.dryRunMode = true
+  ctx.shouldExit = false
+  for query in [":sys", "shut"]:
+    let before = search(query)
+    activateCurrentSelection()
+    doAssert rowNames() == @["Cancel", "Yes: " & before[0]]
+    doAssert ctx.selectedIndex == 0 and not ctx.shouldExit
+    activateCurrentSelection()
+    doAssert rowNames() == before and not ctx.shouldExit
+  activateCurrentSelection()
+  doAssert ctx.actions[1].spans == @[(5, 4)]
+  doAssert search("shu") == @["Shutdown · :sys"]
+  activateCurrentSelection()
+  moveSelectionBy(1)
+  doAssert not ctx.shouldExit
+  activateCurrentSelection() # prints the command (dry run)
+  doAssert ctx.shouldExit
+  ctx.shouldExit = false
+  ctx.dryRunMode = false
+  resetSearchState()
+  discard search("")
+
+block confirmed_stay_open_action_returns_to_the_list:
+  resetSearchState()
+  ctx.shortcuts = @[Shortcut(prefix: "x", label: "Noop", base: "true",
+      mode: smShell, runMode: pamSpawn, stayOpen: true, confirm: true)]
+  ctx.shouldExit = false
+  discard search(":x")
+  activateCurrentSelection()
+  moveSelectionBy(1)
+  activateCurrentSelection()
+  doAssert rowNames() == @["Noop"] and not ctx.shouldExit
+  resetSearchState()
+  discard search("")
+
+block leaving_a_confirmation_returns_to_its_row:
+  resetSearchState()
+  ctx.shouldExit = false
+  for label in ["One", "Two", "Three"]:
+    ctx.shortcuts.add Shortcut(label: label, base: "true", mode: smShell,
+        runMode: pamSpawn, stayOpen: true, group: "sys", confirm: true)
+  ctx.groupQueryModes["sys"] = gqmFilter
+  for answer in 0..1: # Cancel, then Yes on an action that stays open
+    discard search(":sys")
+    moveSelectionBy(2)
+    let picked = ctx.actions[2].label
+    activateCurrentSelection()
+    doAssert confirming() and ctx.selectedIndex == 0
+    moveSelectionBy(answer)
+    activateCurrentSelection()
+    doAssert ctx.selectedIndex == 2 and ctx.actions[2].label == picked
+  resetSearchState()
+  discard search("")
+
+block capped_file_search_is_not_narrowed:
+  ## A longer query must ask the finder again when the shorter one was cut off.
+  if fileSearchAvailable():
+    resetSearchState()
+    searchCache.clear()
+    let dir = getTempDir() / "nimlaunch-capped-test"
+    createDir(dir)
+    writeFile(dir / "needle-1", "")
+    defer:
+      stopSearchWorker()
+      pendingSearchQuery.setLen(0)
+      pendingSearchGeneration = 0
+      lastSearchQuery = ""
+      lastSearchHits = SearchHits()
+      removeDir(dir)
+    ctx.lastInputChangeMs = -SearchDebounceMs
+    for capped in [false, true]:
+      lastSearchQuery = "needle"
+      lastSearchHits = SearchHits(paths: @[dir / "needle-1"], capped: capped)
+      let rows = buildSearchActions("needle-1")
+      doAssert (rows[0].kind == akPlaceholder) == capped
+
+block finder_cap_counts_dropped_lines:
+  ## Broken links are not listed but still use up the finder's limit.
+  if findExe("fd").len > 0:
+    let root = getTempDir() / "nimlaunch-cap-count-test"
+    let oldHome = getEnv("HOME")
+    removeDir(root)
+    createDir(root)
+    defer:
+      stopSearchWorker()
+      putEnv("HOME", oldHome)
+      removeDir(root)
+    putEnv("HOME", root)
+    for i in 0..<SearchFdCap:
+      createSymlink("missing", root / "needle-" & $i)
+    discard requestFileSearch("needle")
+    var response: SearchResponse
+    for _ in 0..<500:
+      if pollFileSearch(response):
+        break
+      sleep(10)
+    doAssert response.complete
+    doAssert response.hits.capped and response.hits.paths.len == 0
+
+proc withStateDirs(body: proc (stateDirPath, cacheDirPath: string)) =
+  ## Run `body` with empty, private XDG state and cache directories.
+  let root = getTempDir() / "nimlaunch-usage-test"
+  let oldStateHome = getEnv("XDG_STATE_HOME")
+  let oldCacheHome = getEnv("XDG_CACHE_HOME")
+  removeDir(root)
+  putEnv("XDG_STATE_HOME", root / "state")
+  putEnv("XDG_CACHE_HOME", root / "cache")
+  createDir(cacheDir())
+  try:
+    body(stateDir(), cacheDir())
+  finally:
+    putEnv("XDG_STATE_HOME", oldStateHome)
+    putEnv("XDG_CACHE_HOME", oldCacheHome)
+    removeDir(root)
+
+block usage_frequency_fades_by_the_month:
+  resetSearchState()
+  const Month = 2_592_000'i64
+  const Now = 100 * Month
+  proc boost(age: int64): int =
+    ctx.appUsage["app"] = AppUsage(launchCount: 50, lastLaunched: Now - age)
+    usageBoost("app", Now)
+  doAssert boost(0) == 600 + 320
+  doAssert boost(Month - 1) == 600 + 40
+  doAssert boost(Month) == 300
+  doAssert boost(2 * Month) == 150
+  doAssert boost(99 * Month) == 0
+  ctx.appUsage.clear()
+
+block recent_apps_follow_last_launch:
+  resetSearchState()
+  withStateDirs(proc (state, cache: string) =
+    var stats: Table[string, AppUsage]
+    for i in 1 .. 12:
+      stats["app" & $(i + 10)] = AppUsage(launchCount: 1, lastLaunched: i)
+    stats["tie-b"] = AppUsage(launchCount: 1, lastLaunched: 100)
+    stats["tie-a"] = AppUsage(launchCount: 1, lastLaunched: 100)
+    stats["never"] = AppUsage(launchCount: 1)
+    createDir(state)
+    writeFile(state / "usage.json", $ %stats)
+    loadUsage()
+    doAssert ctx.recentApps.len == maxRecent
+    doAssert ctx.recentApps[0 .. 3] == @["tie-a", "tie-b", "app22", "app21"]
+    recordAppLaunch(DesktopApp(desktopId: "app11"))
+    doAssert ctx.recentApps.len == maxRecent
+    doAssert ctx.recentApps[0 .. 1] == @["app11", "tie-a"]
+    loadUsage()
+    doAssert ctx.recentApps[0] == "app11"
+    doAssert not fileExists(state / "recent.json")
+    doAssert toSeq(walkDir(state, relative = true)).mapIt(it.path) ==
+        @["usage.json"]
+  )
+  resetSearchState()
+
+block usage_moves_from_cache_to_state:
+  resetSearchState()
+  withStateDirs(proc (state, cache: string) =
+    let old = $ %{"old": AppUsage(launchCount: 2, lastLaunched: 5)}.toTable
+    writeFile(cache / "usage.json", old)
+    loadUsage()
+    doAssert ctx.recentApps == @["old"]
+    recordAppLaunch(DesktopApp(desktopId: "new"))
+    doAssert readFile(cache / "usage.json") == old
+    loadUsage()
+    doAssert ctx.appUsage.len == 2
+    ## Once written, the new file wins over the old one.
+    writeFile(state / "usage.json",
+        $ %{"only": AppUsage(launchCount: 1, lastLaunched: 9)}.toTable)
+    loadUsage()
+    doAssert ctx.recentApps == @["only"]
+  )
+  resetSearchState()
+
+block vim_enter_runs_the_row_picked_with_arrows:
+  let saved = ctx
+  ctx.config.vimMode = true
+  ctx.dmenuMode = false
+  ctx.dryRunMode = true
+  ctx.shouldExit = false
+  ctx.groupQueryModes = {"g": gqmFilter}.toTable
+  ctx.shortcuts = @[
+    Shortcut(group: "g", label: "First", base: "one", mode: smShell, stayOpen: true),
+    Shortcut(group: "g", label: "Second", base: "two", mode: smShell, confirm: true)]
+  openVimCommand(":g")
+  moveSelectionBy(1)
+  executeVimCommand()
+  ## Only the second entry asks for confirmation.
+  doAssert confirming() and ctx.actions[1].exec == "two"
+  doAssert not ctx.shouldExit
+  ctx = saved

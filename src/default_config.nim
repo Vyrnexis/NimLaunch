@@ -19,6 +19,9 @@ position_x = 20                   # X position in pixels when center=false
 position_y = 500                  # Y position in pixels when center=false
 vertical_align = "one-third"      # Only used when center=true; "top", "center", or "one-third"
 display = 0                       # Display index when center=true (0 = primary)
+app_id = ""                       # Wayland app_id / X11 class, for compositor rules
+video_driver = ""                 # "" (automatic), "x11" or "wayland"
+layer_shell = false               # Wayland: true lets NimLaunch place itself (not on GNOME)
 
 [font]
 fontname = "Dejavu:size=16"       # Font name & size (e.g., "Font Family:size=N")
@@ -63,6 +66,11 @@ query_mode = "filter"
 #   group   = optional group name (e.g. "sys")
 #   run_mode = "terminal" (default) or "spawn" for shell commands
 #   stay_open = true keeps NimLaunch open after running the action
+#   confirm = true asks "Cancel / Yes" before running it
+#
+# An entry that needs no argument (no {query}, base not ending in a space or
+# "=", not in a "pass" group) is also found by its label in the normal search.
+# Type ':' alone to list all commands.
 
 [[shortcuts]]
 prefix = ":g"
@@ -110,6 +118,7 @@ base      = "systemctl poweroff"
 mode      = "shell"
 run_mode  = "spawn"
 stay_open = false
+confirm   = true
 
 [[shortcuts]]
 group     = "sys"
@@ -118,6 +127,7 @@ base      = "systemctl reboot"
 mode      = "shell"
 run_mode  = "spawn"
 stay_open = false
+confirm   = true
 
 [[shortcuts]]
 group     = "sys"
@@ -126,11 +136,12 @@ base      = "loginctl terminate-user $USER"
 mode      = "shell"
 run_mode  = "spawn"
 stay_open = false
+confirm   = true
 
 # ==========================
 # Themes
 # ==========================
-# About 84 themes are built into NimLaunch; you do not need to define any.
+# 20 themes are built into NimLaunch; you do not need to define any.
 # Browse them with `:t` in the launcher, or run `nimlaunch --list-themes`.
 #
 # To add your own theme, or to override a built-in one, add a [[themes]]

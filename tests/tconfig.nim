@@ -1,6 +1,6 @@
-import std/[unittest, os, strutils, tables, sets, sequtils]
+import std/[unittest, os, strutils, tables, sets, sequtils, options]
 import parsetoml as toml
-import ../src/[state, settings, app_core, paths, themes]
+import ../src/[state, settings, actions, paths, themes, utils]
 
 const LegacyThemeBlocks = """
 [[themes]]
@@ -136,7 +136,12 @@ proc loadConfigText(toml: string; savedTheme = "") =
   let hadCacheHome = existsEnv("XDG_CACHE_HOME")
   let oldCacheHome = getEnv("XDG_CACHE_HOME")
   putEnv("XDG_CACHE_HOME", cacheHome)
+  let hadStateHome = existsEnv("XDG_STATE_HOME")
+  let oldStateHome = getEnv("XDG_STATE_HOME")
+  putEnv("XDG_STATE_HOME", cacheHome / "state")
   defer:
+    if hadStateHome: putEnv("XDG_STATE_HOME", oldStateHome)
+    else: delEnv("XDG_STATE_HOME")
     if hadCacheHome: putEnv("XDG_CACHE_HOME", oldCacheHome)
     else: delEnv("XDG_CACHE_HOME")
     if fileExists(cfgPath): removeFile(cfgPath)
@@ -171,28 +176,27 @@ suite "Configuration and Shortcuts tests":
     check foundSvcStatus
 
   test "parseCommand routing":
-    let (cmdG, restG, idxG, _) = parseCommand(":g nim language")
-    check cmdG == ckShortcut
-    check restG == "nim language"
-    check idxG >= 0
-    check ctx.shortcuts[idxG].prefix == "g"
+    let web = parseCommand(":g nim language")
+    check web.kind == ckShortcut
+    check web.rest == "nim language"
+    check web.shortcutIndex >= 0
+    check ctx.shortcuts[web.shortcutIndex].prefix == "g"
 
-    let (cmdSvc, restSvc, _, groupSvc) = parseCommand(":svc ssh")
-    check cmdSvc == ckGroup
-    check groupSvc == "svc"
-    check restSvc == "ssh"
+    let svc = parseCommand(":svc ssh")
+    check svc.kind == ckGroup
+    check svc.group == "svc"
+    check svc.rest == "ssh"
 
-    let (cmdSearch, restSearch, _, _) = parseCommand(":s myfile.nim")
-    check cmdSearch == ckSearch
-    check restSearch == "myfile.nim"
-
-    let (cmdRun, restRun, _, _) = parseCommand("!ls -la")
-    check cmdRun == ckRun
-    check restRun == "ls -la"
-
-    let (cmdNone, restNone, _, _) = parseCommand("firefox")
-    check cmdNone == ckNone
-    check restNone == "firefox"
+    check parseCommand(":s myfile.nim") ==
+        ParsedCommand(kind: ckSearch, rest: "myfile.nim")
+    for run in ["!ls -la", "! ls -la ", ":r ls -la"]:
+      check parseCommand(run) == ParsedCommand(kind: ckRun, rest: "ls -la")
+    check parseCommand("!") == ParsedCommand(kind: ckRun)
+    check parseCommand(":") == ParsedCommand(kind: ckCommands)
+    check parseCommand(":Nope x") ==
+        ParsedCommand(kind: ckCommands, rest: "nope")
+    check parseCommand("firefox") ==
+        ParsedCommand(kind: ckNone, rest: "firefox")
 
   test "group query modes":
     check ctx.groupQueryModes.hasKey("sys")
@@ -202,14 +206,31 @@ suite "Configuration and Shortcuts tests":
     check ctx.groupQueryModes["svc"] == gqmPass
 
   test "built-in themes are complete and unique":
-    check BuiltinThemes.len == 84
+    check BuiltinThemes.len == 20
     check BuiltinThemes[0].name == "Default"
     var seen = initHashSet[string]()
     for th in BuiltinThemes:
       check th.name.len > 0
       check not seen.containsOrIncl(th.name.toLowerAscii)
-    for want in ["Default", "Nord", "Arstotzka"]:
+    for want in ["Default", "Nord", "Synthwave 84"]:
       check want.toLowerAscii in seen
+
+  test "removed themes are all in examples/themes-extra.toml":
+    let tbl = toml.parseFile(currentSourcePath().parentDir().parentDir() /
+        "examples" / "themes-extra.toml")
+    let blocks = tbl["themes"].getElems()
+    check blocks.len == 64
+    var seen = initHashSet[string]()
+    for th in BuiltinThemes:
+      seen.incl th.name.toLowerAscii
+    for blk in blocks:
+      let entry = blk.getTable()
+      check not seen.containsOrIncl(entry["name"].getStr().toLowerAscii)
+      for key in ["bgColorHex", "fgColorHex", "highlightBgColorHex",
+          "highlightFgColorHex", "borderColorHex"]:
+        check parseHexRgb8(entry[key].getStr()).isSome
+      let match = entry["matchFgColorHex"].getStr()
+      check match.len == 0 or parseHexRgb8(match).isSome
 
   test "config without themes loads built-ins and picks Default":
     loadConfigText("[window]\nwidth = 500\n")
@@ -220,6 +241,8 @@ suite "Configuration and Shortcuts tests":
   test "default config contains no active theme blocks":
     check not defaultToml.contains("\n[[themes]]")
     loadConfigText(defaultToml)
+    check ctx.shortcuts.filterIt(it.confirm).mapIt(it.label) ==
+        @["Shutdown", "Reboot", "Logout"]
     check ctx.themeList.len == BuiltinThemes.len
     check ctx.config.themeName == "Default"
 
@@ -275,7 +298,9 @@ bgColorHex = "#222222"
   test "legacy default config with 13 theme blocks has no duplicates":
     loadConfigText("[window]\nwidth = 500\n\n" & LegacyThemeBlocks &
         "\n[theme]\nlast_chosen = \"Gruvbox Dark\"\n", savedTheme = "Gruvbox Dark")
-    check ctx.themeList.len == BuiltinThemes.len
+    ## Three of them (Ayu Light, Catppuccin Frappe and Macchiato) are no
+    ## longer built in, so they are added.
+    check ctx.themeList.len == BuiltinThemes.len + 3
     check ctx.config.themeName == "Gruvbox Dark"
     var seen = initHashSet[string]()
     for th in ctx.themeList:
@@ -284,6 +309,86 @@ bgColorHex = "#222222"
   test "unknown saved theme falls back to the first theme":
     loadConfigText("", savedTheme = "No Such Theme")
     check ctx.config.themeName == ctx.themeList[0].name
+
+  test "loading a config without the saved theme keeps the theme file":
+    let root = getTempDir() / "nimlaunch-test-theme-keep"
+    let cfgPath = root / "other.toml"
+    let hadCacheHome = existsEnv("XDG_CACHE_HOME")
+    let oldCacheHome = getEnv("XDG_CACHE_HOME")
+    let hadStateHome = existsEnv("XDG_STATE_HOME")
+    let oldStateHome = getEnv("XDG_STATE_HOME")
+    defer:
+      if hadCacheHome: putEnv("XDG_CACHE_HOME", oldCacheHome)
+      else: delEnv("XDG_CACHE_HOME")
+      if hadStateHome: putEnv("XDG_STATE_HOME", oldStateHome)
+      else: delEnv("XDG_STATE_HOME")
+      removeDir(root)
+    putEnv("XDG_CACHE_HOME", root)
+    putEnv("XDG_STATE_HOME", root / "state")
+    createDir(root / "nimlaunch")
+    writeFile(root / "nimlaunch" / "theme", "Mine\n")
+    writeFile(cfgPath, "")
+    ctx.configOverridePath = cfgPath
+    initLauncherConfig()
+    check ctx.config.themeName == ctx.themeList[0].name
+    check readFile(root / "nimlaunch" / "theme") == "Mine\n"
+    check not fileExists(root / "state" / "nimlaunch" / "theme")
+
+  test "the theme file in the state dir wins over the old cached one":
+    let root = getTempDir() / "nimlaunch-test-theme-state"
+    let cfgPath = root / "config.toml"
+    let hadCacheHome = existsEnv("XDG_CACHE_HOME")
+    let oldCacheHome = getEnv("XDG_CACHE_HOME")
+    let hadStateHome = existsEnv("XDG_STATE_HOME")
+    let oldStateHome = getEnv("XDG_STATE_HOME")
+    defer:
+      if hadCacheHome: putEnv("XDG_CACHE_HOME", oldCacheHome)
+      else: delEnv("XDG_CACHE_HOME")
+      if hadStateHome: putEnv("XDG_STATE_HOME", oldStateHome)
+      else: delEnv("XDG_STATE_HOME")
+      removeDir(root)
+    removeDir(root)
+    putEnv("XDG_CACHE_HOME", root / "cache")
+    putEnv("XDG_STATE_HOME", root / "state")
+    createDir(cacheDir())
+    writeFile(cacheDir() / "theme", BuiltinThemes[1].name & "\n")
+    writeFile(cfgPath, "")
+    ctx.configOverridePath = cfgPath
+    initLauncherConfig()
+    check ctx.config.themeName == BuiltinThemes[1].name
+    ctx.config.themeName = BuiltinThemes[2].name
+    check saveLastTheme()
+    check readFile(cacheDir() / "theme") == BuiltinThemes[1].name & "\n"
+    initLauncherConfig()
+    check ctx.config.themeName == BuiltinThemes[2].name
+    check toSeq(walkDir(stateDir(), relative = true)).mapIt(it.path) == @["theme"]
+
+  test "shortcut base keeps a trailing space only":
+    loadConfigText("""
+[[shortcuts]]
+prefix = "a"
+base = "  echo "
+[[shortcuts]]
+prefix = "b"
+base = "echo\t\n"
+[[shortcuts]]
+prefix = "c"
+base = "   "
+""")
+    check ctx.shortcuts.mapIt(it.base) == @["echo ", "echo"]
+
+  test "window app_id and video_driver load; invalid drivers are ignored":
+    loadConfigText("")
+    check ctx.config.appId == ""
+    check ctx.config.videoDriver == ""
+    loadConfigText("[window]\napp_id = \"menu\"\nvideo_driver = \"X11\"\n")
+    check ctx.config.appId == "menu"
+    check ctx.config.videoDriver == "x11"
+    check not ctx.config.layerShell
+    loadConfigText("[window]\nlayer_shell = true\n")
+    check ctx.config.layerShell
+    loadConfigText("[window]\nvideo_driver = \"kmsdrm\"\n")
+    check ctx.config.videoDriver == ""
 
   test "obsolete [theme] last_chosen is ignored":
     loadConfigText("[theme]\nlast_chosen = \"Nord\"\n")
@@ -366,6 +471,9 @@ base = "z"
     check win["position_y"].getInt() == d.positionY
     check win["vertical_align"].getStr() == d.verticalAlign
     check win["display"].getInt() == d.displayIndex
+    check win["app_id"].getStr() == d.appId
+    check win["video_driver"].getStr() == d.videoDriver
+    check win["layer_shell"].getBool() == d.layerShell
     check tbl["font"]["fontname"].getStr() == d.fontName
     let inp = tbl["input"].getTable()
     check inp["prompt"].getStr() == d.prompt
