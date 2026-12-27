@@ -1,6 +1,6 @@
 ## utils.nim — shared helper routines
 
-import std/[os, strutils, options, syncio]
+import std/[os, strutils, options, syncio, tempfiles]
 import ./state
 
 proc normalizePrefix*(prefix: string): string =
@@ -25,11 +25,18 @@ proc parseHexRgb8*(hex: string): Option[Rgb] =
 proc writeFileAtomic*(path, content: string) =
   ## Replace `path` in one step, so that a crash or a full disk never leaves it
   ## half written. The temporary file shares its directory to make the move a
-  ## rename.
+  ## rename, and is always newly created: a leftover or a link is never followed.
   createDir(path.parentDir)
-  let tmp = path & "." & $getCurrentProcessId() & ".tmp"
+  let (file, tmp) = createTempFile(path.extractFilename & ".", ".tmp",
+      path.parentDir)
   try:
-    writeFile(tmp, content)
+    try:
+      file.write(content)
+    finally:
+      file.close()
+    ## Nim ignores errors of the final flush, such as a full disk.
+    if getFileSize(tmp) != content.len:
+      raise newException(IOError, "incomplete write to " & tmp)
     moveFile(tmp, path)
   except IOError, OSError:
     discard tryRemoveFile(tmp)

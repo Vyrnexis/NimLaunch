@@ -24,12 +24,13 @@ GPU-backed compositing; icons load through `SDL3_image`.
 - **Your commands in the normal search:** shortcuts that need no argument are found by label (`reboot` → `Reboot · :sys`), and `confirm = true` makes them ask first.
 - **Prefix commands:** `:t` themes, `:c` config files, `:s` file search, `:r` / `!` run a command, plus your own shortcuts and groups.
 - **Toggle hotkey:** launching NimLaunch while it is already open closes the running instance.
-- **Themes:** 84 built-in themes with live preview (`:t`); add or override themes with `[[themes]]`. The chosen theme persists in the state directory.
+- **Themes:** 20 built-in themes with live preview (`:t`); add or override themes with `[[themes]]`. The chosen theme persists in the state directory.
 - **Icons:** PNG/SVG icons follow your icon theme (`ICON_THEME`, gsettings, GTK `settings.ini`) and its `Inherits` chain, then hicolor, pixmaps and other installed themes. Decoding runs on a background worker.
 - **Fast startup:** parsed `.desktop` entries are cached and reused until the application directories, desktop session, locale/`PATH`, or `TryExec` programs change.
 - **Mouse:** wheel scrolls the selection, click selects and a second click runs.
 - **Vim mode (optional):** `j/k`, `gg/G`, `/ : !` command bar.
-- **`--dmenu` mode:** pick from stdin items, with `rofi`-style row options (`icon`, `meta`, `nonselectable`), `--index` output and Shift+Enter to return typed text.
+- **`--dmenu` mode:** pick from stdin items, with `rofi`-style row options (`icon`, `meta`, `nonselectable`), `--index` output, Shift+Enter to return typed text and `--password` for hidden input.
+- **Placement on Wayland (optional):** `layer_shell = true` pins the window anywhere on compositors with wlr-layer-shell (KDE, Sway, Hyprland, niri).
 - Window opacity (0.1–1.0), long labels truncated with `…`, and an input line that scrolls to keep the cursor visible.
 
 ## Documentation
@@ -157,11 +158,15 @@ editing keys as the search box.
 | *none* | `fire` | Application search, plus desktop actions and your own commands |
 | `:` | `:` | List every command; `:sy` narrows the list and Enter fills one in |
 | `:t` | `:t nord` | Browse themes; ↑/↓ previews, Enter keeps the theme |
-| `:s` | `:s notes` | Search files (needs 2+ characters); requires `fd` or `locate` (`fd` is tried first) |
+| `:s` | `:s notes` | Search files and folders by name (needs 2+ characters); requires `fd` or `locate` (`fd` is tried first) |
 | `:c` | `:c sway` | Search files in the XDG config directory (two levels deep) by relative path, such as `sway/config`, and open the match |
 | `:r`, `!` | `!htop` | Run a shell command in your terminal |
 | `:<prefix>` | `:g rust` | Your own `[[shortcuts]]` |
 | `:<group>` | `:sys lock` | Your own `[[groups]]` / shortcut groups |
+
+`:s` with `fd` also finds hidden and git-ignored files; it skips `.git`,
+`.cache`, `node_modules` and `Trash`. `locate` finds whatever its database holds.
+Folders are listed with a trailing `/`.
 
 ## Configuration
 The config file is `${XDG_CONFIG_HOME:-~/.config}/nimlaunch/nimlaunch.toml`,
@@ -179,6 +184,7 @@ and [Groups and Shortcuts](docs/groups-and-shortcuts.md) for custom prefixes.
 | `--dmenu` | Select an item read from standard input |
 | `-p`, `--prompt TEXT` | Override the prompt (only valid with `--dmenu`) |
 | `--dry-run` | Print the selected raw action instead of running it; desktop-entry field codes are not expanded |
+| `--password` | With `--dmenu`, type a hidden value and print it |
 | `--list-themes` | Print theme names and exit |
 | `-v`, `--version` | Print the version and exit |
 | `-h`, `--help` | Print usage and exit |
@@ -195,6 +201,9 @@ and [Groups and Shortcuts](docs/groups-and-shortcuts.md) for custom prefixes.
   `wezterm`, `foot`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `xterm`.
 - **Text is wrong or too small:** set `[font] fontname`, for example
   `"Dejavu:size=16"`. Row and window height adjust automatically.
+- **CJK or emoji show as boxes:** install a font that has them, such as
+  `noto-fonts-cjk` and `noto-fonts-emoji`. NimLaunch asks `fc-match` for one
+  when the configured font lacks a character.
 - **Config changes are ignored:** a TOML syntax error makes NimLaunch use
   built-in defaults for that session and print the error on stderr. Run it from
   a terminal to see it.

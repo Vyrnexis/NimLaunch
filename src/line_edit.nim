@@ -7,6 +7,8 @@ type LineEdit* = object
   text*: string
   cursor*: int
 
+const MaskChar* = "•"
+
 proc prevRunePos*(text: string; pos: int): int =
   ## Byte offset of the rune before `pos` (0 at the start).
   result = min(pos, text.len) - 1
@@ -65,3 +67,11 @@ proc moveRune*(edit: var LineEdit; step: int) =
   edit.cursor =
     if step < 0: prevRunePos(edit.text, edit.cursor)
     else: nextRunePos(edit.text, edit.cursor)
+
+proc masked*(edit: LineEdit): LineEdit =
+  ## One bullet per character of a password, with the cursor at the same one.
+  for i in 0 ..< edit.text.len:
+    if (ord(edit.text[i]) and 0xC0) != 0x80:
+      if i < edit.cursor:
+        result.cursor += MaskChar.len
+      result.text.add MaskChar

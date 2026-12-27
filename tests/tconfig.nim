@@ -1,6 +1,6 @@
-import std/[unittest, os, strutils, tables, sets, sequtils]
+import std/[unittest, os, strutils, tables, sets, sequtils, options]
 import parsetoml as toml
-import ../src/[state, settings, actions, paths, themes]
+import ../src/[state, settings, actions, paths, themes, utils]
 
 const LegacyThemeBlocks = """
 [[themes]]
@@ -206,14 +206,31 @@ suite "Configuration and Shortcuts tests":
     check ctx.groupQueryModes["svc"] == gqmPass
 
   test "built-in themes are complete and unique":
-    check BuiltinThemes.len == 84
+    check BuiltinThemes.len == 20
     check BuiltinThemes[0].name == "Default"
     var seen = initHashSet[string]()
     for th in BuiltinThemes:
       check th.name.len > 0
       check not seen.containsOrIncl(th.name.toLowerAscii)
-    for want in ["Default", "Nord", "Arstotzka"]:
+    for want in ["Default", "Nord", "Synthwave 84"]:
       check want.toLowerAscii in seen
+
+  test "removed themes are all in examples/themes-extra.toml":
+    let tbl = toml.parseFile(currentSourcePath().parentDir().parentDir() /
+        "examples" / "themes-extra.toml")
+    let blocks = tbl["themes"].getElems()
+    check blocks.len == 64
+    var seen = initHashSet[string]()
+    for th in BuiltinThemes:
+      seen.incl th.name.toLowerAscii
+    for blk in blocks:
+      let entry = blk.getTable()
+      check not seen.containsOrIncl(entry["name"].getStr().toLowerAscii)
+      for key in ["bgColorHex", "fgColorHex", "highlightBgColorHex",
+          "highlightFgColorHex", "borderColorHex"]:
+        check parseHexRgb8(entry[key].getStr()).isSome
+      let match = entry["matchFgColorHex"].getStr()
+      check match.len == 0 or parseHexRgb8(match).isSome
 
   test "config without themes loads built-ins and picks Default":
     loadConfigText("[window]\nwidth = 500\n")
@@ -281,7 +298,9 @@ bgColorHex = "#222222"
   test "legacy default config with 13 theme blocks has no duplicates":
     loadConfigText("[window]\nwidth = 500\n\n" & LegacyThemeBlocks &
         "\n[theme]\nlast_chosen = \"Gruvbox Dark\"\n", savedTheme = "Gruvbox Dark")
-    check ctx.themeList.len == BuiltinThemes.len
+    ## Three of them (Ayu Light, Catppuccin Frappe and Macchiato) are no
+    ## longer built in, so they are added.
+    check ctx.themeList.len == BuiltinThemes.len + 3
     check ctx.config.themeName == "Gruvbox Dark"
     var seen = initHashSet[string]()
     for th in ctx.themeList:
@@ -365,6 +384,9 @@ base = "   "
     loadConfigText("[window]\napp_id = \"menu\"\nvideo_driver = \"X11\"\n")
     check ctx.config.appId == "menu"
     check ctx.config.videoDriver == "x11"
+    check not ctx.config.layerShell
+    loadConfigText("[window]\nlayer_shell = true\n")
+    check ctx.config.layerShell
     loadConfigText("[window]\nvideo_driver = \"kmsdrm\"\n")
     check ctx.config.videoDriver == ""
 
@@ -451,6 +473,7 @@ base = "z"
     check win["display"].getInt() == d.displayIndex
     check win["app_id"].getStr() == d.appId
     check win["video_driver"].getStr() == d.videoDriver
+    check win["layer_shell"].getBool() == d.layerShell
     check tbl["font"]["fontname"].getStr() == d.fontName
     let inp = tbl["input"].getTable()
     check inp["prompt"].getStr() == d.prompt

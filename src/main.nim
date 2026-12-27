@@ -1,4 +1,4 @@
-import std/[os, strutils, syncio]
+import std/[os, strutils, syncio, terminal]
 import sdl3
 import ./[state, app_core, actions, single_instance, gui, settings, search, input,
            apps_cache, usage]
@@ -24,6 +24,7 @@ Options:
   -p, --prompt TEXT  Override the prompt in --dmenu mode
       --dmenu         Select an item read from standard input
       --index         With --dmenu, print the 0-based input line index
+      --password      With --dmenu, type a hidden value and print it
   -i                  Accepted for dmenu/rofi compatibility (no effect)
       --dry-run       Print the selected raw action without executing it
       --list-themes   Print configured theme names and exit
@@ -49,6 +50,8 @@ proc configureStartupMode() =
       ctx.dmenuMode = true
     elif arg == "--index":
       ctx.dmenuIndexMode = true
+    elif arg == "--password":
+      ctx.passwordMode = true
     elif arg == "-i":
       discard # matching is already case-insensitive
     elif arg == "--prompt" or arg == "-p":
@@ -71,9 +74,19 @@ proc configureStartupMode() =
     quit "Error: --prompt can only be used with --dmenu."
   if ctx.dmenuIndexMode and not ctx.dmenuMode:
     quit "Error: --index can only be used with --dmenu."
+  if ctx.passwordMode and not ctx.dmenuMode:
+    quit "Error: --password can only be used with --dmenu."
+  if ctx.passwordMode and ctx.dmenuIndexMode:
+    quit "Error: --password cannot be used with --index."
 
 # Read non-empty dmenu entries and their Rofi row options.
 proc loadDmenuInput() =
+  if ctx.passwordMode:
+    ## Rows are unused. A pipe is still drained so its writer does not fail,
+    ## but a terminal would leave us waiting for Ctrl+D.
+    if not isatty(stdin):
+      discard stdin.readAll()
+    return
   ctx.dmenuItems = parseDmenuInput(stdin.readAll())
 
 ## True while a :s query is waiting for its debounce delay to elapse.
@@ -121,6 +134,9 @@ proc main*() =
   buildActions()
 
   resetVimState()
+  ## Vim normal mode would swallow the first characters unseen behind the mask.
+  if ctx.passwordMode and ctx.config.vimMode:
+    openVimCommand("")
 
   gui.initGui()
   updateParsedColors(ctx.config)
@@ -170,6 +186,8 @@ proc main*() =
         discard
       haveEvent = pollEvent(ev)
 
+    if gui.dismissed():
+      ctx.shouldExit = true
     if ctx.shouldExit: break
 
     ## Run every check each wake-up so a worker event is never left unpolled.

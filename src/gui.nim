@@ -4,7 +4,8 @@
 import std/[strutils, times, tables, streams, osproc, math, monotimes, os]
 import sdl3
 import sdl3_ttf
-import ./[state, sdl3_image, icon_resolver, layout, paths]
+import ./[state, line_edit, sdl3_image, icon_resolver, layout, paths, font_fallback]
+from ./layer_shell import Placement, anTop, anLeft, place, attach
 
 const
   TTF_STYLE_BOLD = 0x01'u32
@@ -57,6 +58,8 @@ type
     font: Font
     fontBold: Font
     fontOverlay: Font
+    fontSize, overlaySize: int
+    fallbacks: Fallbacks
     fontPath: string
     baseFontSize: int
     metrics: UiMetrics
@@ -75,6 +78,9 @@ proc `=destroy`(x: var BackendStateObj) =
   if x.font != nil: closeFont(x.font)
   if x.fontBold != nil: closeFont(x.fontBold)
   if x.fontOverlay != nil: closeFont(x.fontOverlay)
+  ## After the primary fonts, which detach their fallbacks when closed.
+  x.fallbacks.close()
+  `=destroy`(x.fallbacks)
   if x.renderer != nil: destroyRenderer(x.renderer)
   if x.window != nil: destroyWindow(x.window)
   x.window = nil
@@ -328,6 +334,27 @@ proc computeAlignedWindowY(winHeight: int; displayIndex: int): cint =
     y = max(displayTop, min(y, maxY))
   y.cint
 
+proc layerPlacement(width, height: int; displayID: DisplayID): Placement =
+  ## Where a Wayland layer surface goes, from the same keys that position an
+  ## ordinary window. An unknown display falls back to the configured one.
+  result = Placement(width: width, height: height)
+  if not ctx.config.centerWindow:
+    result.anchors = {anTop, anLeft}
+    result.marginLeft = ctx.config.positionX
+    result.marginTop = ctx.config.positionY
+    return
+  case ctx.config.verticalAlign.toLowerAscii
+  of "top":
+    result.anchors = {anTop}
+  of "center":
+    discard # no anchors: the compositor centres it
+  else:
+    var bounds: Rect
+    if (displayID != 0'u32 and getDisplayBounds(displayID, bounds)) or
+        displayBounds(ctx.config.displayIndex, bounds):
+      result.anchors = {anTop}
+      result.marginTop = max(0, bounds.h.int div 3 - height div 2)
+
 proc ensureSdl() =
   if sdl3.wasInit(INIT_VIDEO) == InitFlags(0):
     if not sdl3.init(INIT_VIDEO):
@@ -343,7 +370,8 @@ proc configureTextInput() =
     if props != 0:
       destroyProperties(props)
   discard setNumberProperty(props, PROP_TEXTINPUT_TYPE_NUMBER,
-      ord(TEXTINPUT_TYPE_TEXT).int64)
+      ord(if ctx.passwordMode: TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN
+          else: TEXTINPUT_TYPE_TEXT).int64)
   discard setNumberProperty(props, PROP_TEXTINPUT_CAPITALIZATION_NUMBER,
       ord(CAPITALIZE_NONE).int64)
   discard setBooleanProperty(props, PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false)
@@ -354,6 +382,7 @@ proc configureTextInput() =
 proc destroyState() =
   if st.isNil: return
   discard stopTextInput(st.window)
+  layer_shell.detach()
   st = nil
   sdl3_ttf.quit()
   sdl3.quit()
@@ -462,7 +491,9 @@ proc fitWindowToContent(metrics: UiMetrics): bool =
     return false
   if not setWindowSize(st.window, desiredW.cint, desiredH.cint):
     return false
-  if ctx.config.centerWindow:
+  if layer_shell.active():
+    place(layerPlacement(desiredW, desiredH, metrics.displayID))
+  elif ctx.config.centerWindow:
     discard setWindowPosition(st.window,
         computeAlignedWindowX(desiredW, ctx.config.displayIndex),
         computeAlignedWindowY(desiredH, ctx.config.displayIndex))
@@ -472,17 +503,32 @@ proc destroyIconTextures() =
   if st.isNil: return
   st.iconCache.clear()
 
+proc clearTextCaches() =
+  widthCache.clear()
+  if st.isNil: return
+  for _, entry in st.textCache:
+    if entry.tex != nil: destroyTexture(entry.tex)
+  st.textCache.clear()
+  st.textCacheQueue.setLen(0)
+
+proc fontSizes(): array[3, tuple[font: Font, size: int]] =
+  ## The primary fonts and their sizes, for the fallbacks to follow.
+  [(st.font, st.fontSize), (st.fontBold, st.fontSize),
+      (st.fontOverlay, st.overlaySize)]
+
 proc rebuildFonts() =
   if st.isNil:
     return
   if not st.font.isNil: closeFont(st.font)
   if not st.fontBold.isNil: closeFont(st.fontBold)
   if not st.fontOverlay.isNil: closeFont(st.fontOverlay)
-  let fontSize = max(6, roundScaled(st.baseFontSize, st.metrics.scale, minValue = 6))
-  let overlaySize = max(fontSize - roundScaled(2, st.metrics.scale), 6)
-  st.font = loadFont(st.fontPath, fontSize)
-  st.fontBold = loadFont(st.fontPath, fontSize, makeBold = true)
-  st.fontOverlay = loadFont(st.fontPath, overlaySize)
+  st.fallbacks.close()
+  st.fontSize = max(6, roundScaled(st.baseFontSize, st.metrics.scale, minValue = 6))
+  st.overlaySize = max(st.fontSize - roundScaled(2, st.metrics.scale), 6)
+  st.font = loadFont(st.fontPath, st.fontSize)
+  st.fontBold = loadFont(st.fontPath, st.fontSize, makeBold = true)
+  st.fontOverlay = loadFont(st.fontPath, st.overlaySize)
+  st.fallbacks.reopen(fontSizes())
 
 proc updateTextInputArea*() =
   if st.isNil or st.window.isNil:
@@ -538,6 +584,9 @@ proc refreshMetrics*(force = false): bool =
   if force or fontScaleChanged or displayChanged:
     if fitWindowToContent(next):
       next = computeUiMetrics(st.window, st.renderer)
+    elif displayChanged and layer_shell.active():
+      ## Same size on another monitor: the vertical position still depends on it.
+      place(layerPlacement(next.logicalWinW, next.logicalWinH, next.displayID))
   st.metrics = next
   let iconSizeChanged = force or next.iconSlotPx != prev.iconSlotPx
   let metricsChanged = force or next.logicalWinW != prev.logicalWinW or
@@ -548,11 +597,7 @@ proc refreshMetrics*(force = false): bool =
   if iconSizeChanged:
     destroyIconTextures()
   if fontScaleChanged or metricsChanged or displayChanged:
-    widthCache.clear()
-    for _, entry in st.textCache:
-      if entry.tex != nil: destroyTexture(entry.tex)
-    st.textCache.clear()
-    st.textCacheQueue.setLen(0)
+    clearTextCaches()
   updateTextInputArea()
 
   when WindowDebug:
@@ -657,18 +702,9 @@ proc applySdlHints*() =
   if ctx.config.videoDriver.len > 0:
     discard setHint("SDL_VIDEO_DRIVER", ctx.config.videoDriver.cstring)
 
-proc initGui*() =
-  applySdlHints()
-  ensureSdl()
-
-  let fontPath = resolveFontPath(ctx.config.fontName)
-
-  ## Keep the X11-specific taskbar hint scoped to X11 so Wayland compositors
-  ## only see the SDL3 window-role properties below.
-  if isX11Backend():
-    discard setHint("SDL_VIDEO_X11_NET_WM_WINDOW_TYPE",
-        "_NET_WM_WINDOW_TYPE_DOCK,_NET_WM_WINDOW_TYPE_UTILITY")
-
+proc createLauncherWindow(layered: bool): Window =
+  ## The hidden, borderless window. `layered` leaves its Wayland surface
+  ## without a role, for `layer_shell` to fill in.
   let props = createProperties()
   defer:
     if props != 0:
@@ -685,16 +721,74 @@ proc initGui*() =
   discard setBooleanProperty(props, PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true)
   discard setBooleanProperty(props, PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true)
   discard setBooleanProperty(props, PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, true)
-  discard setBooleanProperty(props, PROP_WINDOW_CREATE_UTILITY_BOOLEAN, true)
+  discard setBooleanProperty(props, PROP_WINDOW_CREATE_UTILITY_BOOLEAN, not layered)
   discard setBooleanProperty(props, PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true)
+  discard setBooleanProperty(props,
+      PROP_WINDOW_CREATE_WAYLAND_SURFACE_ROLE_CUSTOM_BOOLEAN, layered)
+  createWindowWithProperties(props)
 
+proc configuredOutput(): pointer =
+  ## `wl_output` of the monitor set by `display`; nil for 0 (the default),
+  ## which lets the compositor pick the monitor in use.
+  if ctx.config.displayIndex <= 0:
+    return nil
+  var count: cint
+  let displays = getDisplays(count)
+  if displays == nil:
+    return nil
+  defer: sdlFree(displays)
+  if ctx.config.displayIndex < count.int:
+    result = getPointerProperty(
+        getDisplayProperties(displays[ctx.config.displayIndex]),
+        "SDL.display.wayland.wl_output", nil)
+
+proc createLayerWindow(): Window =
+  ## A window placed through the Wayland layer shell, or nil when it is off or
+  ## not available, so that the caller uses an ordinary window.
+  if not ctx.config.layerShell or currentVideoDriverName() != "wayland":
+    return nil
+  if layer_shell.connect(getPointerProperty(getGlobalProperties(),
+      PROP_GLOBAL_VIDEO_WAYLAND_WL_DISPLAY_POINTER, nil)):
+    result = createLauncherWindow(layered = true)
+    if not result.isNil and attach(getPointerProperty(
+        getWindowProperties(result), PROP_WINDOW_WAYLAND_SURFACE_POINTER, nil),
+        configuredOutput(),
+        if ctx.config.appId.len > 0: ctx.config.appId else: "nimlaunch",
+        layerPlacement(ctx.config.winWidth, logicalWindowHeight(), 0'u32)):
+      return
+    layer_shell.detach()
+    if not result.isNil:
+      destroyWindow(result)
+      result = nil
+  stderr.writeLine "NimLaunch warning: layer_shell is not available from this " &
+      "compositor; using a normal window."
+
+proc dismissed*(): bool =
+  ## True when the compositor closed the layer surface.
+  layer_shell.closed()
+
+proc initGui*() =
+  applySdlHints()
+  ensureSdl()
+
+  let fontPath = resolveFontPath(ctx.config.fontName)
+
+  ## Keep the X11-specific taskbar hint scoped to X11 so Wayland compositors
+  ## only see the SDL3 window-role properties below.
+  if isX11Backend():
+    discard setHint("SDL_VIDEO_X11_NET_WM_WINDOW_TYPE",
+        "_NET_WM_WINDOW_TYPE_DOCK,_NET_WM_WINDOW_TYPE_UTILITY")
+
+  var window = createLayerWindow()
+  if window.isNil:
+    window = createLauncherWindow(layered = false)
+  if window.isNil:
+    quit "[ERROR] createWindow: " & $getError()
   st = BackendState(
     fontPath: fontPath,
     baseFontSize: deriveFontSizeFromConfig(),
-    window: createWindowWithProperties(props)
+    window: window
   )
-  if st.window.isNil:
-    quit "[ERROR] createWindow: " & $getError()
 
   let rendererProps = createProperties()
   defer:
@@ -756,13 +850,19 @@ proc toFRect(x, y, w, h: int): FRect =
   result.w = w.cfloat
   result.h = h.cfloat
 
+proc coverGlyphs(text: string) =
+  ## Run before a string is measured or rendered for the first time.
+  if st.fallbacks.cover(text, fontSizes()):
+    clearTextCaches()
+
 proc renderText(font: Font; text: string; color: Color): Texture =
   if text.len == 0 or font.isNil: return nil
   let key = text & "|" & $cast[uint](font) & "|" & $color.r & "," & $color.g & "," & $color.b & "," & $color.a
   if st.textCache.hasKey(key):
     return st.textCache[key].tex
 
-  let surf = renderTextBlended(font, text.cstring, text.len.csize_t, color)
+  coverGlyphs(text)
+  let surf = st.fallbacks.renderSurface(font, text, color)
   if surf.isNil: return nil
   let tex = createTextureFromSurface(st.renderer, surf)
   if tex.isNil:
@@ -784,9 +884,8 @@ proc renderText(font: Font; text: string; color: Color): Texture =
   tex
 
 proc measureText(font: Font; text: string): (int, int) =
-  var w, h: cint
-  discard getStringSize(font, text.cstring, text.len.csize_t, w, h)
-  (w.int, h.int)
+  coverGlyphs(text)
+  st.fallbacks.textSize(font, text)
 
 proc cachedWidth(font: Font; text: string): int =
   ## Width of `text`, measured once per font until the cache is reset.
@@ -891,7 +990,13 @@ proc blitText(font: Font; text: string; color: Color; x, top, height: int): int 
   let textHeight = int(round(th.float))
   let width = int(round(tw.float))
   let dst = toFRect(x, top + (height - textHeight) div 2, width, textHeight)
+  ## A fallback font may be taller than the row: keep it off the neighbours.
+  if textHeight > height:
+    var clip = Rect(x: x.cint, y: top.cint, w: width.cint, h: height.cint)
+    discard setRenderClipRect(st.renderer, clip.addr)
   discard renderTexture(st.renderer, tex, nil, dst.addr)
+  if textHeight > height:
+    discard setRenderClipRect(st.renderer, nil)
   width
 
 proc buildRuns(limit: int; spans: seq[(int, int)]): seq[TextRun] =
@@ -990,9 +1095,19 @@ proc fitCaret(prompt, body: string; pos: int; cursor: string; avail: int): strin
   if afterCuts[lo] < after.len:
     result.add Ellipsis
 
+proc shownLine(edit: LineEdit): LineEdit =
+  ## What may be drawn or measured: a password never reaches the text caches.
+  if ctx.passwordMode: masked(edit) else: edit
+
+proc promptLineText*(avail: int): string =
+  ## Prompt and input text with the caret at the input cursor.
+  let line = shownLine(ctx.input)
+  fitCaret(ctx.config.prompt, line.text, line.cursor, ctx.config.cursor, avail)
+
 proc commandBarText*(avail: int): string =
   ## Vim command-bar text with the caret at the command cursor.
-  fitCaret("", ctx.vim.line.text, ctx.vim.line.cursor, ctx.config.cursor, avail)
+  let line = shownLine(ctx.vim.line)
+  fitCaret("", line.text, line.cursor, ctx.config.cursor, avail)
 
 proc drawText(x, y: int; text: string; spans: seq[(int, int)] = @[];
     selected = false; iconName = "") =
@@ -1076,8 +1191,7 @@ proc drawPromptAndInput(y: var int) =
   # Prompt + input line (hidden in Vim mode to mirror original)
   if not ctx.config.vimMode:
     let rowX = roundScaled(BasePromptInset, m.scale)
-    let promptLine = fitCaret(ctx.config.prompt, ctx.input.text, ctx.input.cursor, ctx.config.cursor,
-        rowTextAvail(rowX, rowX + m.rowTextInsetPx))
+    let promptLine = promptLineText(rowTextAvail(rowX, rowX + m.rowTextInsetPx))
     drawText(rowX, y, promptLine)
     y += m.lineHeightPx + m.rowGapPx
   else:
@@ -1120,7 +1234,8 @@ proc drawCommandBar() =
   let padX = roundScaled(BasePromptInset, m.scale)
   var textX = padX
   if ctx.vim.prefix.len > 0:
-    textX += blitText(st.font, ctx.vim.prefix, colHighlightFg, textX, barTop,
+    let prefix = shownLine(LineEdit(text: ctx.vim.prefix)).text
+    textX += blitText(st.font, prefix, colHighlightFg, textX, barTop,
         barHeight) + m.overlayStackGapPx
   discard blitText(st.font, commandBarText(max(1, m.drawW - padX - textX)),
       colHighlightFg, textX, barTop, barHeight)

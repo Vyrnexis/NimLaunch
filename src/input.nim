@@ -34,7 +34,10 @@ proc readClipboardText(primaryFallback = true): string =
   proc consume(raw: cstring): string =
     if raw == nil:
       return ""
-    result = sanitizePastedText($raw)
+    ## A password may start or end with spaces: only drop the line end.
+    result =
+      if ctx.passwordMode: ($raw).strip(chars = {'\r', '\n'})
+      else: sanitizePastedText($raw)
     sdlFree(cast[pointer](raw))
 
   if hasClipboardText():
@@ -56,7 +59,10 @@ when gui.WindowDebug:
   proc handleTextEditing*(ev: Event) =
     if not gui.ownsWindowID(ev.edit.windowID):
       return
-    let preview = if ev.edit.text == nil: "" else: $ev.edit.text
+    let preview =
+      if ctx.passwordMode: "<hidden>"
+      elif ev.edit.text == nil: ""
+      else: $ev.edit.text
     echo "[window-debug] text-editing text=\"", preview,
         "\" start=", ev.edit.start,
         " length=", ev.edit.length,
@@ -70,7 +76,8 @@ when gui.WindowDebug:
     let limit = min(total, 3)
     for i in 0 ..< limit:
       let cand = ev.edit_candidates.candidates[i]
-      sample.add(if cand == nil: "" else: $cand)
+      sample.add(if ctx.passwordMode: "<hidden>"
+                 elif cand == nil: "" else: $cand)
     echo "[window-debug] text-editing-candidates count=",
         ev.edit_candidates.num_candidates,
         " selected=", ev.edit_candidates.selected_candidate,
@@ -246,6 +253,10 @@ proc executeVimCommand*() =
   ## Run the selected row. The list already follows the bar's text, so it is
   ## not rebuilt: that would throw away the row picked with the arrow keys.
   gui.clearTextComposition()
+  if ctx.passwordMode:
+    ## Exactly as typed, spaces included; an empty bar stays open.
+    discard acceptTypedText()
+    return
   if ctx.selectedIndex in 0..<ctx.actions.len and
       (confirming() or ctx.actions[ctx.selectedIndex].kind == akCommand):
     activateCurrentSelection() # these rows keep the bar open

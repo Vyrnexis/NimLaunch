@@ -231,6 +231,8 @@ proc initLauncherConfig*() =
         ctx.config.displayIndex)
     ctx.config.opacity = sec.getOrDefault("opacity").getFloat(ctx.config.opacity)
     ctx.config.appId = sec.getOrDefault("app_id").getStr(ctx.config.appId)
+    ctx.config.layerShell = sec.getOrDefault("layer_shell").getBool(
+        ctx.config.layerShell)
     let driver = sec.getOrDefault("video_driver").getStr("").strip().toLowerAscii
     if driver in ["", "x11", "wayland"]:
       ctx.config.videoDriver = driver
@@ -316,6 +318,11 @@ proc initLauncherConfig*() =
         break
   if pickedIndex < 0:
     pickedIndex = 0
+    ## Most likely one of the themes that is no longer built in.
+    if lastName.len > 0:
+      stderr.writeLine "NimLaunch warning: saved theme \"" & lastName &
+          "\" not found, using \"" & ctx.themeList[0].name &
+          "\". Removed themes can be copied from examples/themes-extra.toml."
 
   let chosen = ctx.themeList[pickedIndex].name
   ctx.config.themeName = chosen

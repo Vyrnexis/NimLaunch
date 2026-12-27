@@ -61,6 +61,7 @@ type
     displayIndex*: int = 0   ## display index for centered positioning
     appId*: string           ## Wayland app_id / X11 class; empty = SDL's default
     videoDriver*: string     ## "" (SDL chooses) | "x11" | "wayland"
+    layerShell*: bool        ## Wayland: place the window with wlr-layer-shell
 
     # Colours as hex strings (resolved to SDL colours later) -------------
     bgColorHex*, fgColorHex*: string
@@ -188,6 +189,7 @@ type
     dmenuMode*: bool
     dmenuItems*: seq[DmenuItem]
     dmenuIndexMode*: bool ## print the input line index instead of its text
+    passwordMode*: bool ## dmenu free text shown as bullets; never render or log it
     dmenuAccepted*: bool
     dmenuOutput*: string
     dmenuPrompt*: string

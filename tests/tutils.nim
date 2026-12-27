@@ -1,4 +1,4 @@
-import std/[unittest, options]
+import std/[unittest, options, os]
 import ../src/[utils, state, line_edit]
 
 suite "Utils tests":
@@ -69,3 +69,20 @@ suite "Utils tests":
     var mid = LineEdit(text: "one two", cursor: 4)
     check mid.deleteWordBefore()
     check mid == LineEdit(text: "two", cursor: 0)
+
+suite "writeFileAtomic":
+  test "a leftover link is not followed and nothing is left behind":
+    let dir = getTempDir() / "nimlaunch-atomic-" & $getCurrentProcessId()
+    createDir(dir)
+    defer: removeDir(dir)
+    let path = dir / "usage.json"
+    let precious = dir / "precious"
+    writeFile(precious, "keep")
+    createSymlink(precious, path & "." & $getCurrentProcessId() & ".tmp")
+    writeFileAtomic(path, "one")
+    writeFileAtomic(path, "two")
+    check readFile(path) == "two"
+    check readFile(precious) == "keep"
+    var entries = 0
+    for _ in walkDir(dir): inc entries
+    check entries == 3

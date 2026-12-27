@@ -41,7 +41,7 @@ and is written to be read top to bottom.
 | [`nimlaunch_clipboard.sh`](scripts/nimlaunch_clipboard.sh) | Clipboard history picker with a confirmed "Clear history" row | `cliphist` + `wl-copy` (Wayland) or Klipper + `qdbus` (KDE) | Backend auto-detection, a destructive entry behind a confirmation |
 | [`nimlaunch_power.sh`](scripts/nimlaunch_power.sh) | Lock, suspend, log out, reboot, shut down | `systemctl`, `loginctl` | Confirmation submenu for destructive actions |
 | [`nimlaunch_steam.sh`](scripts/nimlaunch_steam.sh) | Launch installed Steam games with their icons | `steam`, `awk` | Reading `libraryfolders.vdf` and `appmanifest_*.acf`, icon paths |
-| [`nimlaunch_wifi.sh`](scripts/nimlaunch_wifi.sh) | Networks with signal and security; connect, rescan, toggle Wi-Fi | `nmcli` | **Free-text input**: type the password and press Shift+Enter |
+| [`nimlaunch_wifi.sh`](scripts/nimlaunch_wifi.sh) | Networks with signal and security; connect, rescan, toggle Wi-Fi | `nmcli` | **Hidden input**: the password prompt uses `--password` |
 | [`nimlaunch_windows.sh`](scripts/nimlaunch_windows.sh) | Window switcher with app icons | niri, Hyprland or sway (each with `jq`), or `wmctrl` on X11 | Compositor detection, JSON to rows |
 | [`nimlaunch_calculator.sh`](scripts/nimlaunch_calculator.sh) | Interactive calculator with history; picking a result copies it | `bc`; `wl-copy` or `xclip` | A menu loop, input validation, Enter-on-no-match |
 | [`nimlaunch_screenshot.sh`](scripts/nimlaunch_screenshot.sh) | Area, full screen or window, to the clipboard or a file | niri, or `grim` + `slurp` (Wayland), or `maim` (X11) | Choosing a toolchain at runtime; also scriptable: `area clipboard` |
@@ -58,6 +58,7 @@ The scripts follow one pattern, so you can lift pieces into your own:
 - Esc (NimLaunch exits with status 1) ends the script quietly with status 0.
 - Rows carry an icon through `label\0icon\x1fname`; the chosen row is mapped back
   to an id by index, never by parsing the label.
-- Free-text prompts use a single instruction row and Shift+Enter.
+- Free-text prompts use a single instruction row and Shift+Enter; passwords
+  use `--dmenu --password`.
 
 See [docs/dmenu.md](../docs/dmenu.md) for the input and output format.

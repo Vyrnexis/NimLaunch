@@ -21,6 +21,7 @@ vertical_align = "one-third"      # Only used when center=true; "top", "center",
 display = 0                       # Display index when center=true (0 = primary)
 app_id = ""                       # Wayland app_id / X11 class, for compositor rules
 video_driver = ""                 # "" (automatic), "x11" or "wayland"
+layer_shell = false               # Wayland: true lets NimLaunch place itself (not on GNOME)
 
 [font]
 fontname = "Dejavu:size=16"       # Font name & size (e.g., "Font Family:size=N")
@@ -140,7 +141,7 @@ confirm   = true
 # ==========================
 # Themes
 # ==========================
-# About 84 themes are built into NimLaunch; you do not need to define any.
+# 20 themes are built into NimLaunch; you do not need to define any.
 # Browse them with `:t` in the launcher, or run `nimlaunch --list-themes`.
 #
 # To add your own theme, or to override a built-in one, add a [[themes]]

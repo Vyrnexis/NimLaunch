@@ -394,10 +394,14 @@ proc buildRunActions*(rest: string): seq[Action] =
 
 proc scoreSearchCandidate*(query: string; queryLower: string; fileName: string;
                            path: string; homeDir: string; homeDepth: int): int =
-  ## Score a file-search hit; `homeDir` must not end with a slash.
-  let inHome = homeDir.len > 0 and path.startsWith(homeDir & "/")
+  ## Score a file-search hit; `homeDir` must not end with a slash. NoMatch
+  ## when the name does not match, whatever the location.
   var score = fuzzyScore(queryLower, fileName, "")
-  case matchTier(score)
+  if score == NoMatch:
+    return NoMatch
+  let inHome = homeDir.len > 0 and path.startsWith(homeDir & "/")
+  let tier = matchTier(score)
+  case tier
   of mtExact:
     score += 12_000
     if inHome: score += 600
@@ -415,7 +419,9 @@ proc scoreSearchCandidate*(query: string; queryLower: string; fileName: string;
     score -= min(relativeDepth, 10) * 200
     if directory == homeDir:
       score += 5_000
-      if fileName.len > 0 and fileName[0] == '.':
+      ## Only for a hit at a word start: a few letters from the middle of
+      ## ".bash_history" must not outrank real matches elsewhere.
+      if fileName.len > 0 and fileName[0] == '.' and tier >= mtBoundary:
         score += 4_000
   else:
     score -= 2_000
@@ -423,10 +429,10 @@ proc scoreSearchCandidate*(query: string; queryLower: string; fileName: string;
   score
 
 proc narrowSearchPaths*(paths: seq[string]; queryLower: string): seq[string] =
-  ## Keep paths whose full lowercased path contains the query: a superset
-  ## filter for a query that extends the one `paths` was found for.
+  ## Keep paths whose file name contains the query, which is what a fresh
+  ## search matches: valid when it extends the one `paths` was found for.
   for path in paths:
-    if queryLower in toLower(path):
+    if queryLower in toLower(path.extractFilename):
       result.add path
 
 proc buildSearchActions*(rest: string): seq[Action] =
@@ -472,6 +478,8 @@ proc buildSearchActions*(rest: string): seq[Action] =
     let path = paths[idx]
     let fileName = path.extractFilename
     let score = scoreSearchCandidate(rest, queryLower, fileName, path, homeDir, homeDepth)
+    if score == NoMatch:
+      continue
     push(topScores, (score, path))
     if topScores.len > showCap: discard pop(topScores)
 
@@ -483,7 +491,9 @@ proc buildSearchActions*(rest: string): seq[Action] =
     let path = it[1]
     let fileName = path.extractFilename
     let directory = os.parentDir(path)
-    let pretty = fileName & " — " & shortenPath(directory)
+    ## Only the shown rows are asked, so this costs a few stats per rebuild.
+    let marker = if dirExists(path): "/" else: ""
+    let pretty = fileName & marker & " — " & shortenPath(directory)
     result.add Action(kind: akFile, label: pretty, exec: path, iconName: "",
         spans: labelSpans(queryLower, fileName))
 
@@ -532,6 +542,8 @@ proc parseDmenuInput*(raw: string): seq[DmenuItem] =
 proc buildDmenuActions*(rest: string): seq[Action] =
   ## Dmenu mode — filter stdin-provided lines; rows resolve their text via
   ## `dmenuIndex` when accepted.
+  if ctx.passwordMode:
+    return @[Action(kind: akPlaceholder, label: "Type, then press Enter")]
   let query = rest
   if query.len == 0:
     result = newSeqOfCap[Action](ctx.dmenuItems.len)

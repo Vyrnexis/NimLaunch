@@ -59,9 +59,10 @@ Out-of-range numbers are clamped silently.
 | `display` | int | `0` | ≥ 0 | Monitor index (0 = primary); negative becomes 0 |
 | `app_id` | string | `""` | | Wayland `app_id` / X11 window class, for compositor or window-manager rules; empty uses SDL's default |
 | `video_driver` | string | `""` | `""`, `"x11"`, `"wayland"` | Force a display backend; empty lets SDL choose. Other values warn and are ignored |
+| `layer_shell` | bool | `false` | | Wayland only: NimLaunch places itself with wlr-layer-shell, so `center`, `vertical_align` and `position_x` / `position_y` apply. It holds the keyboard while open, so clicking another window may not close it. With `display = 0` the compositor picks the monitor. `app_id` becomes the layer namespace |
 
 Row and window height follow the font and icon size automatically. Wayland
-compositors may ignore `position_x` / `position_y`; see
+compositors ignore `position_x` / `position_y` unless `layer_shell` is on; see
 [Start Menu Mode](#advanced-start-menu-mode).
 
 ### `[font]`
@@ -69,6 +70,10 @@ compositors may ignore `position_x` / `position_y`; see
 | Key | Type | Default | Notes |
 | --- | ---- | ------- | ----- |
 | `fontname` | string | `"Dejavu:size=16"` | Fontconfig-style `"Family:size=N"`, e.g. `"JetBrains Mono:size=15"` |
+
+Characters the font lacks (CJK, emoji, other scripts) are drawn with whatever
+`fc-match` finds for them, up to eight extra fonts. They are only looked up
+when such text appears, and colour emoji are scaled to the text height.
 
 ### `[input]`
 
@@ -143,7 +148,7 @@ Details in [Groups and Shortcuts](groups-and-shortcuts.md).
 
 ## Themes
 
-There are 84 built-in themes (`:t`, `nimlaunch --list-themes`). The generated
+There are 20 built-in themes (`:t`, `nimlaunch --list-themes`). The generated
 config contains no theme blocks. See [Themes](themes.md).
 
 ## Related documentation
@@ -166,16 +171,21 @@ position_x = 15
 position_y = 45  # Adjust based on your panel height and screen resolution
 ```
 
-**Wayland Users:** By design, Wayland compositors forbid standard applications from dictating their absolute window positions. If your compositor ignores the coordinates and continues to center the window, you have two options.
-
-Run the menu through XWayland, which allows absolute positioning:
+**Wayland users:** ordinary Wayland windows cannot choose their position. Turn on the layer shell, the protocol panels and launchers use for this:
 
 ```toml
 [window]
-video_driver = "x11"
+layer_shell = true
+center = false
+position_x = 15
+position_y = 45
 ```
 
-Or stay on Wayland, give the menu its own app ID and let the compositor place it:
+Positions count from the screen edges, over any panel. It works on compositors
+with wlr-layer-shell, such as KDE Plasma, Sway, Hyprland and niri. GNOME does
+not have it; NimLaunch then prints a warning and uses a normal window.
+
+Otherwise, give the menu its own app ID and let the compositor place it:
 
 ```toml
 [window]
@@ -187,6 +197,8 @@ For example, in Sway:
 ```
 for_window [app_id="^nimlaunch-menu$"] floating enable, border none, move absolute position 8 46
 ```
+
+Or run it through XWayland with `video_driver = "x11"`.
 
 Prefer these keys to the `SDL_VIDEO_DRIVER` and `SDL_APP_ID` environment
 variables: every app you launch from the menu would inherit the variables, while

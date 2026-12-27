@@ -6,7 +6,7 @@ import ./paths
 
 const
   SearchDebounceMs* = 240 # debounce for :s while typing (unified)
-  SearchFdCap* = 800      # cap external search results from fd/locate
+  SearchFdCap* = 4000     # cap external search results from fd/locate
   SearchCacheMax* = 6     # keep a small cache of recent queries
 
 static:
@@ -79,7 +79,8 @@ proc searchCancelled(generation: int): bool =
   generation > 0 and (searchStopping.load() or
       latestRequestedGeneration.load() > generation)
 
-## Run an external finder, appending existing files to `results` (capped at SearchFdCap).
+## Run an external finder, appending existing files and directories to `results`
+## (capped at SearchFdCap, without the trailing "/" that fd puts on directories).
 ## Returns true when the search is finished: the finder succeeded or was cancelled
 ## (`results` keeps whatever was collected). On failure it warns, clears `results`
 ## and returns false so the caller can try the next strategy.
@@ -98,7 +99,11 @@ proc runFinder(exe: string; args: seq[string]; label: string; generation: int;
   var line = ""
   var diagnostics: seq[string] = @[]
   while not searchCancelled(generation) and p.outputStream.readLine(line):
-    if line.len > 0 and results.len < SearchFdCap and fileExists(line):
+    ## Callers take the file name of a path, which is empty after a final "/".
+    if line.len > 1 and line[^1] == '/':
+      line.setLen(line.len - 1)
+    if line.len > 0 and results.len < SearchFdCap and
+        (fileExists(line) or dirExists(line)):
       results.add(line)
     elif line.len > 0 and diagnostics.len < 8:
       diagnostics.add(line)
@@ -125,15 +130,22 @@ proc fileSearchAvailable*(): bool =
     fileSearchChecked = true
   fdExe.len > 0 or locateExe.len > 0
 
-## Search for files with `fd`, else `locate -i` (DB backed, may be stale).
+## Search for files and folders whose name contains `query`, with `fd`, else
+## `locate` (DB backed, may be stale).
 ## Returns nothing when neither is installed.
 proc scanFilesFastInternal(query: string; generation: int): seq[string] =
   if not fileSearchAvailable():
     return
   try:
     if fdExe.len > 0:
+      ## Hidden and git-ignored files are wanted; the excluded directories
+      ## would only bury them in noise.
       let args = @[
-        "-i", "--type", "f", "--absolute-path",
+        "-i", "--type", "f", "--type", "d", "--type", "l",
+        "--hidden", "--no-ignore-vcs",
+        "--exclude", ".git", "--exclude", ".cache",
+        "--exclude", "node_modules", "--exclude", "Trash",
+        "--absolute-path",
         "--color", "never",
         "--max-results", $SearchFdCap,
         "--fixed-strings",
@@ -143,7 +155,8 @@ proc scanFilesFastInternal(query: string; generation: int): seq[string] =
         return
 
     if locateExe.len > 0:
-      let args = @["-i", "-l", $SearchFdCap, "--", query]
+      ## -b matches the file name only, as fd does.
+      let args = @["-i", "-b", "-l", $SearchFdCap, "--", query]
       discard runFinder(locateExe, args, "locate", generation, result)
   except CatchableError as e:
     stderr.writeLine "scanFilesFast warning: " & $e.name & ": " & e.msg

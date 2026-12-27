@@ -1,8 +1,9 @@
-import std/[assertions, json, os, osproc, unicode, strutils, tables, sequtils]
+import std/[algorithm, assertions, json, os, osproc, unicode, strutils, tables, sequtils]
 import sdl3
+import sdl3_ttf
 import ../src/themes
 import ../src/[state, layout, parser, fuzzy, app_core, actions, line_edit, usage, input, proc_utils,
-    settings, apps_cache, search, gui, paths]
+    settings, apps_cache, search, gui, paths, font_fallback]
 
 block font_drives_layout:
   for fontHeight in [12, 16, 24, 32, 48, 64]:
@@ -508,6 +509,99 @@ block home_paths_use_tilde_and_score_higher:
   doAssert inHome > inDocs
   doAssert inDocs > outside
 
+block file_search_ranks_names_only:
+  const Home = "/home/u"
+  let depth = Home.count('/')
+  proc score(query, path: string): int =
+    scoreSearchCandidate(query, query, path.extractFilename, path, Home, depth)
+  doAssert score("notes", "/home/u/notes/readme.md") == NoMatch
+  ## A dotfile in $HOME leads for a word of its name, not for stray letters.
+  doAssert score("bash", "/home/u/.bashrc") > score("bash", "/home/u/d/bash.txt")
+  doAssert score("sh", "/home/u/.bash_history") < score("sh", "/home/u/d/shop.txt")
+
+block file_search_finds_folders_hidden_and_ignored_files:
+  if findExe("fd").len > 0:
+    let root = getTempDir() / "nimlaunch-search-types"
+    removeDir(root)
+    let oldHome = getEnv("HOME")
+    let oldConfig = getEnv("XDG_CONFIG_HOME")
+    defer:
+      stopSearchWorker()
+      putEnv("HOME", oldHome)
+      putEnv("XDG_CONFIG_HOME", oldConfig)
+      removeDir(root)
+    putEnv("HOME", root)
+    putEnv("XDG_CONFIG_HOME", root / "config")
+    createDir(root / "needle-dir")
+    createDir(root / "repo" / ".git" / "needle-git")
+    writeFile(root / "repo" / ".gitignore", "needle-ignored\n")
+    writeFile(root / "repo" / "needle-ignored", "")
+    writeFile(root / ".needle-hidden", "")
+    for skipped in [".cache", "node_modules", "Trash"]:
+      createDir(root / skipped)
+      writeFile(root / skipped / "needle-skipped", "")
+    let generation = requestFileSearch("needle")
+    var response: SearchResponse
+    for _ in 0..<500:
+      if pollFileSearch(response):
+        break
+      sleep(10)
+    doAssert response.generation == generation
+    doAssert response.paths.sorted == @[root / ".needle-hidden",
+        root / "needle-dir", root / "repo" / "needle-ignored"]
+    ## Folders are marked in the list.
+    resetSearchState()
+    lastSearchQuery = "needle"
+    lastSearchResults = response.paths
+    ctx.lastInputChangeMs = -SearchDebounceMs
+    let rows = buildSearchActions("needle")
+    doAssert rows.anyIt(it.label.startsWith("needle-dir/ — "))
+    doAssert rows.anyIt(it.label.startsWith(".needle-hidden — "))
+    lastSearchQuery = ""
+    lastSearchResults = @[]
+
+block fallback_fonts_load_on_demand_and_keep_the_line_height:
+  ## Needs real fonts; skipped where they are not installed.
+  const Primary = "/usr/share/fonts/TTF/DejaVuSans.ttf"
+  if fileExists(Primary) and findExe("fc-match").len > 0 and sdl3_ttf.init():
+    defer: sdl3_ttf.quit()
+    var font = openFont(Primary, 16)
+    var fallbacks: Fallbacks
+    doAssert not fallbacks.cover("plain ascii — Ω", [(font, 16)])
+    doAssert fallbacks.files.len == 0
+    let added = fallbacks.cover("a 日 \u{1F525}\u200D", [(font, 16)])
+    doAssert added == (fallbacks.files.len > 0)
+    doAssert not fallbacks.cover("\u{1F525} 日", [(font, 16)])
+    if added and fontHasGlyph(font, 0x65E5):
+      doAssert fallbacks.textSize(font, "日")[0] > 0
+    let emoji = fallbacks.textSize(font, "\u{1F525}")
+    doAssert emoji[0] <= 2 * getFontHeight(font).int
+    doAssert emoji[1] <= 2 * getFontHeight(font).int
+    ## Reopening after a size change needs no new lookup.
+    let files = fallbacks.files
+    closeFont(font)
+    fallbacks.close()
+    font = openFont(Primary, 32)
+    fallbacks.reopen([(font, 32)])
+    doAssert not fallbacks.cover("日\u{1F525}", [(font, 32)])
+    doAssert fallbacks.files == files
+    closeFont(font)
+    fallbacks.close()
+    ## A line taller than the bitmap glyphs scales them up to the measured width.
+    font = openFont(Primary, 200)
+    fallbacks.reopen([(font, 200)])
+    let big = fallbacks.renderSurface(font, "\u{1F525}", Color(a: 255))
+    doAssert not big.isNil
+    var lastRow = 0
+    let bytes = cast[ptr UncheckedArray[uint8]](big.pixels)
+    for y in 0 ..< big.h.int:
+      for x in 0 ..< big.w.int:
+        if bytes[y * big.pitch.int + x * 4 + 3] > 0: lastRow = y
+    doAssert lastRow > big.h.int * 3 div 4
+    destroySurface(big)
+    closeFont(font)
+    fallbacks.close()
+
 block terminal_desktop_apps_use_terminal_argv:
   let cmd = @["htop", "--tree"]
   doAssert terminalCommandArgs("kitty", @[], cmd) == @["-e", "htop", "--tree"]
@@ -563,6 +657,45 @@ block dmenu_returns_typed_text_without_match:
   ctx.dmenuItems = @[]
   ctx.input.text = ""
 
+block password_is_masked_and_returned_as_typed:
+  ## Multi-byte text: one bullet per character, the caret after the second one.
+  doAssert masked(LineEdit(text: "é東x", cursor: "é東".len)) ==
+      LineEdit(text: "•••", cursor: "••".len)
+  let saved = ctx
+  ctx.config = Config(maxVisibleItems: 10, lineHeight: 22, prompt: "P: ",
+      cursor: "_")
+  ctx.dryRunMode = false
+  ctx.dmenuMode = true
+  ctx.passwordMode = true
+  ctx.dmenuItems = @[]
+  ctx.dmenuAccepted = false
+  ctx.shouldExit = false
+  ctx.input = LineEdit()
+  buildActions()
+  doAssert rowNames() == @["Type, then press Enter"]
+  activateCurrentSelection()
+  doAssert not ctx.dmenuAccepted and not ctx.shouldExit
+  ctx.input = LineEdit(text: " pässword ", cursor: " pä".len)
+  buildActions()
+  doAssert rowNames() == @["Type, then press Enter"]
+  doAssert promptLineText(1000) == "P: •••_•••••••"
+  activateCurrentSelection()
+  doAssert ctx.dmenuOutput == " pässword " and ctx.shouldExit
+  ## Vim command bar: masked, and Enter does not strip.
+  ctx.config.vimMode = true
+  ctx.vim = VimCommandState()
+  ctx.input = LineEdit()
+  ctx.dmenuAccepted = false
+  ctx.shouldExit = false
+  openVimCommand("")
+  executeVimCommand()
+  doAssert ctx.vim.active and not ctx.dmenuAccepted
+  appendTextInput("  h:x ")
+  doAssert commandBarText(1000) == "••••••_"
+  executeVimCommand()
+  doAssert ctx.dmenuOutput == "  h:x " and ctx.shouldExit
+  ctx = saved
+
 block theme_filter_selects_best_match_not_stale_row:
   resetSearchState()
   ctx.themeList = BuiltinThemes
@@ -580,9 +713,9 @@ block theme_filter_selects_best_match_not_stale_row:
   ctx.actions = @[]
 
 block narrowing_search_drops_non_matching_paths:
+  ## By name only: a match in a parent directory does not count.
   let paths = @["/home/u/Notes.txt", "/home/u/notes/readme.md", "/home/u/other.txt"]
-  doAssert narrowSearchPaths(paths, "notes") ==
-      @["/home/u/Notes.txt", "/home/u/notes/readme.md"]
+  doAssert narrowSearchPaths(paths, "notes") == @["/home/u/Notes.txt"]
   doAssert narrowSearchPaths(paths, "notes.t") == @["/home/u/Notes.txt"]
   doAssert narrowSearchPaths(paths, "zzz").len == 0
 

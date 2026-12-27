@@ -35,14 +35,6 @@ To decide:
 - A missing or invalid included file should warn and carry on, like other
   config errors.
 
-### Placing a menu on Wayland
-
-Wayland apps cannot place themselves. A menu can set `[window] app_id` so the
-compositor places it, or `video_driver = "x11"` to place itself through
-XWayland (see the [Start Menu docs](configuration.md#advanced-start-menu-mode)).
-Use these keys rather than `SDL_APP_ID` or `SDL_VIDEO_DRIVER`, which launched
-apps would inherit.
-
 ## Live preview in `--dmenu` menus
 
 `:t` previews each theme as you move through the list, and `Esc` restores the
